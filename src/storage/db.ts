@@ -19,6 +19,16 @@ export interface WidgetRecord {
   y: number;
   w: number;
   h: number;
+  /** Fine horizontal offset in px on top of the grid column; absent = 0.
+   * Applied as translate so the card keeps its column placement. Updated by
+   * the free pixel drag and the ◀ ▶ nudge buttons. */
+  dx?: number;
+  /** Fine vertical offset in px on top of the grid row; absent = 0.
+   * Applied as translate (2nd value) by the free pixel drag. */
+  dy?: number;
+  /** Fine width delta in px on top of the grid cell width; absent = 0.
+   * Applied as width: calc(100% + dw) — the left edge stays put. */
+  dw?: number;
 }
 
 export interface DashboardRecord {
@@ -26,6 +36,9 @@ export interface DashboardRecord {
   name: string;
   widgets: WidgetRecord[];
   createdAt: string;
+  /** Grid row height (px) the widget rows were stored against. Absent = legacy
+   * 60px rows; migrated once to the 1px fine grid (see widgetSize.ts). */
+  gridRowHeight?: number;
 }
 
 export interface IndicatorRecord {
@@ -69,6 +82,9 @@ export interface ReportRecord {
   items: ReportItem[];
   createdAt: string;
   updatedAt: string;
+  /** Grid row height (px) the item rows were stored against. Absent = legacy
+   * 60px rows; migrated once to the 1px fine grid (see widgetSize.ts). */
+  gridRowHeight?: number;
 }
 
 export interface ProjectRecord {

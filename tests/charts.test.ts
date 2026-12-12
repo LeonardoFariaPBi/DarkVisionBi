@@ -440,4 +440,50 @@ describe('margem entre plot e legenda (grid.top)', () => {
     const opt = buildOption(makeResult(cols, rows(3)), 'pie')!;
     expect(opt.grid).toBeUndefined();
   });
+
+  it('pizza desloca a rosca para baixo para dar margem a legenda do topo', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'pie')!;
+    const s = (opt.series as { center?: [string, string] }[])[0];
+    expect(s.center).toEqual(['50%', '56%']);
+  });
+
+  it('pizza com legenda embaixo sobe a rosca para nao colidir com ela', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'pie', undefined, undefined, { legendPos: 'bottom' })!;
+    const s = (opt.series as { center?: [string, string] }[])[0];
+    expect(s.center).toEqual(['50%', '44%']);
+  });
+
+  it('pizza sem legenda volta a rosca ao centro', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'pie', undefined, undefined, { legendPos: 'none' })!;
+    const s = (opt.series as { center?: [string, string] }[])[0];
+    expect(s.center).toEqual(['50%', '50%']);
+  });
+});
+
+describe('percentuais formatados e transparencia controlada', () => {
+  const cols = [
+    { name: 'cat', type: 'VARCHAR' as ColumnType },
+    { name: 'val', type: 'DOUBLE' as ColumnType },
+  ];
+
+  it('pizza rotula cada fatia com o percentual formatado', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'pie')!;
+    const series = opt.series as { label?: { show?: boolean; formatter?: (p: { percent: number }) => string } }[];
+    const label = series[0].label!;
+    expect(label.show).toBe(true);
+    // Fatias 1+2+3: a primeira representa 1/6 ~ 16,7% (pt-BR, 1 casa).
+    expect(label.formatter!({ percent: 16.666666 })).toBe('16,7%');
+  });
+
+  it('tooltip da pizza inclui valor e percentual formatados', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'pie')!;
+    const tooltip = opt.tooltip as { formatter?: (p: { name: string; value: number; percent: number }) => string };
+    expect(tooltip.formatter!({ name: 'c0', value: 1, percent: 16.666666 })).toBe('c0: 1 (16,7%)');
+  });
+
+  it('area usa preenchimento discreto com transparencia controlada', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'area')!;
+    const series = opt.series as { areaStyle?: { opacity?: number } }[];
+    expect(series[0].areaStyle?.opacity).toBe(0.25);
+  });
 });

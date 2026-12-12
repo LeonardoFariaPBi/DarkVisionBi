@@ -120,30 +120,30 @@ export default function ModelView() {
       <div className="panel">
         <h2>Novo relacionamento</h2>
         <div className="row">
-          <select value={fromTable} onChange={(e) => { setFromTable(e.target.value); setFromColumn(''); }}>
+          <select aria-label="Tabela de origem do relacionamento" value={fromTable} onChange={(e) => { setFromTable(e.target.value); setFromColumn(''); }}>
             <option value="">Tabela origem…</option>
             {tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
-          <select value={fromColumn} onChange={(e) => setFromColumn(e.target.value)}>
+          <select aria-label="Coluna de origem do relacionamento" value={fromColumn} onChange={(e) => setFromColumn(e.target.value)}>
             <option value="">Coluna…</option>
             {colsOf(fromTable).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
           <span className="muted">→</span>
-          <select value={toTable} onChange={(e) => { setToTable(e.target.value); setToColumn(''); }}>
+          <select aria-label="Tabela de destino do relacionamento" value={toTable} onChange={(e) => { setToTable(e.target.value); setToColumn(''); }}>
             <option value="">Tabela destino…</option>
             {tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
-          <select value={toColumn} onChange={(e) => setToColumn(e.target.value)}>
+          <select aria-label="Coluna de destino do relacionamento" value={toColumn} onChange={(e) => setToColumn(e.target.value)}>
             <option value="">Coluna…</option>
             {colsOf(toTable).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
-          <select value={cardinality} onChange={(e) => setCardinality(e.target.value as Cardinality)}>
+          <select aria-label="Cardinalidade do relacionamento" value={cardinality} onChange={(e) => setCardinality(e.target.value as Cardinality)}>
             <option value="1:1">1:1</option>
             <option value="1:N">1:N</option>
             <option value="N:1">N:1</option>
             <option value="N:N">N:N (bloqueado para join)</option>
           </select>
-          <select value={direction} onChange={(e) => setDirection(e.target.value as FilterDirection)}>
+          <select aria-label="Direcao do relacionamento" value={direction} onChange={(e) => setDirection(e.target.value as FilterDirection)}>
             <option value="single">Filtro simples</option>
             <option value="both">Filtro bidirecional</option>
           </select>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Responsive, WidthProvider } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
@@ -8,10 +9,17 @@ import { WidgetBody } from '../components/WidgetRenderer';
 import { ChartDisplayOptions } from '../../charts/options';
 import { WidgetRecord } from '../../storage/db';
 import {
-  WIDTH_OPTIONS, ROW_HEIGHT, chartPixelHeight, clampX, steppedRows,
+  WIDTH_OPTIONS, clampX,
+  DASH_ROW_HEIGHT, DASH_GRID_MARGIN_X, DASH_GRID_MARGIN_Y,
+  dashDefaultSize, dashSteppedRows, dashChartPixelHeight, clampDashRows,
+  migrateDashboardLayout, standardizeDashboardLayout,
 } from '../widgetSize';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
+
+// Height reserved for the ChartAdjust panel above the chart canvas while it
+// is open (panel + margin); overflow hidden absorbs the slack.
+const ADJUST_PANEL_PX = 62;
 
 export default function DashboardsView() {
   const project = useStore((s) => s.project);
@@ -32,6 +40,11 @@ export default function DashboardsView() {
   const dashboards = project.dashboards;
   const dashboard = dashboards.find((d) => d.id === activeId) ?? dashboards[0] ?? null;
 
+  // Legacy dashboards store rows against the old 60px grid: migrate them once
+  // to the 1px fine grid (idempotent). In-memory mutation, persisted on the
+  // next user interaction — the same decision as onLayoutChanged.
+  if (dashboard) migrateDashboardLayout(dashboard);
+
   const createDashboard = async () => {
     const name = newName.trim();
     if (!name) {
@@ -45,12 +58,28 @@ export default function DashboardsView() {
         id: uuid(),
         name,
         widgets: [],
+        gridRowHeight: DASH_ROW_HEIGHT,
         createdAt: new Date().toISOString(),
       }],
     });
     await persistProject();
     setNewName('');
     setError(null);
+  };
+
+  /** Standardize every widget: default size per kind, clean packing (no gaps,
+   * no overlaps), fine offsets (dx/dy/dw) reset to 0. Persists immediately. */
+  const standardizeWidgets = async () => {
+    if (!dashboard) return;
+    const widgets = dashboard.widgets.map((w) => ({ ...w }));
+    standardizeDashboardLayout(widgets);
+    setProject({
+      ...project,
+      dashboards: dashboards.map((d) => (d.id === dashboard.id
+        ? { ...d, widgets, gridRowHeight: DASH_ROW_HEIGHT }
+        : d)),
+    });
+    await persistProject();
   };
 
   const renameDashboard = async (id: string) => {
@@ -113,7 +142,7 @@ export default function DashboardsView() {
 
   // Live size adjustments for a widget (width fraction, height rows). Applies
   // immediately and persists to the widget record.
-  const updateWidgetSize = async (widgetId: string, patch: { x?: number; w?: number; h?: number }) => {
+  const updateWidgetSize = async (widgetId: string, patch: { x?: number; w?: number; h?: number; dw?: number }) => {
     if (!dashboard) return;
     const w = dashboard.widgets.find((x) => x.id === widgetId);
     if (!w) return;
@@ -126,6 +155,50 @@ export default function DashboardsView() {
     await persistProject();
   };
 
+  /** Custom SE resize handle (same as reports): the built-in react-grid-layout
+   * handle snaps width to grid columns (~8%), too coarse, so cards get their
+   * own handle moving 1px at a time — height in grid rows (1px each), width
+   * as the dw delta (1px each). Live in-memory preview while dragging;
+   * persisted when the pointer is released. */
+  const resizeWidget = (widgetId: string, e: ReactPointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!dashboard) return;
+    const widget = dashboard.widgets.find((x) => x.id === widgetId);
+    const cardEl = (e.currentTarget as HTMLElement).closest('.widget-card');
+    if (!widget || !(cardEl instanceof HTMLElement)) return;
+    const gridEl = cardEl.closest('.dashboard-grid');
+    const gridRect = gridEl instanceof HTMLElement ? gridEl.getBoundingClientRect() : null;
+    const cardRect = cardEl.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY, h: widget.h, dw: widget.dw ?? 0 };
+    // Clamp the width delta so the card stays inside the grid, never below
+    // 60px wide.
+    const cardLeft = gridRect ? cardRect.left - gridRect.left : 0;
+    const gridWidth = gridRect ? gridRect.width : Infinity;
+    const maxDelta = gridWidth - cardLeft - cardRect.width;
+    const minDelta = 60 - cardRect.width;
+    const onMove = (ev: PointerEvent) => {
+      const h = clampDashRows(start.h + Math.round((ev.clientY - start.y) / DASH_ROW_HEIGHT));
+      const dw = Math.min(
+        start.dw + maxDelta,
+        Math.max(start.dw + minDelta, start.dw + Math.round(ev.clientX - start.x)),
+      );
+      setProject({
+        ...project,
+        dashboards: dashboards.map((d) => (d.id === dashboard.id
+          ? { ...d, widgets: d.widgets.map((x) => (x.id === widgetId ? { ...x, h, dw } : x)) }
+          : d)),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      void persistProject();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const addIndicatorWidget = async () => {
     if (!dashboard) return;
     const ind = project.indicators.find((i) => i.id === indicatorForWidget);
@@ -134,6 +207,7 @@ export default function DashboardsView() {
       return;
     }
     const i = dashboard.widgets.length;
+    const { w: cols, h } = dashDefaultSize('indicator');
     setProject({
       ...project,
       dashboards: dashboards.map((d) => (d.id === dashboard.id
@@ -145,9 +219,9 @@ export default function DashboardsView() {
               title: ind.name,
               spec: { indicatorId: ind.id },
               x: (i % 2) * 6,
-              y: Math.floor(i / 2) * 4,
-              w: 6,
-              h: 3,
+              y: Math.floor(i / 2) * h,
+              w: cols,
+              h,
             }],
           }
         : d)),
@@ -172,10 +246,55 @@ export default function DashboardsView() {
     }
   };
 
-  const persistAfterUserInteraction = () => {
-    // onDragStop/onResizeStop fire only for real user gestures, so persisting
-    // here never saves a transient layout produced by responsive clamping.
-    void persistProject();
+  /** Free pixel drag (same as reports): moves the card anywhere inside the grid
+   * container in 1px steps — no grid-column snapping, but the card is clamped
+   * so it never leaves the grid area. dx/dy are clamped against the grid rect.
+   * Interactive controls (buttons/inputs/labels and the SE handle) are skipped
+   * so their clicks keep working. react-grid-layout's own drag is disabled
+   * (isDraggable=false) because it snaps items back into columns. */
+  const dragWidget = (widgetId: string, e: ReactPointerEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, select, input, label, .widget-resize-handle')) return;
+    e.preventDefault();
+    const widget = dashboard.widgets.find((x) => x.id === widgetId);
+    const cardEl = e.currentTarget as HTMLElement;
+    if (!widget || !(cardEl instanceof HTMLElement)) return;
+    const gridEl = cardEl.closest('.dashboard-grid');
+    if (!(gridEl instanceof HTMLElement)) return;
+    // Containment bounds: the card's base (untransformed) position is its
+    // visual rect minus the current (dx, dy); dx/dy are then clamped so the
+    // card's full rectangle stays inside the grid container.
+    const gridRect = gridEl.getBoundingClientRect();
+    const cardRect = cardEl.getBoundingClientRect();
+    const baseLeft = cardRect.left - (widget.dx ?? 0);
+    const baseTop = cardRect.top - (widget.dy ?? 0);
+    const minDx = gridRect.left - baseLeft;
+    const maxDx = gridRect.right - baseLeft - cardRect.width;
+    const minDy = gridRect.top - baseTop;
+    const maxDy = gridRect.bottom - baseTop - cardRect.height;
+    const start = { x: e.clientX, y: e.clientY, dx: widget.dx ?? 0, dy: widget.dy ?? 0 };
+    let moved = false;
+    const onMove = (ev: PointerEvent) => {
+      const rawDx = start.dx + Math.round(ev.clientX - start.x);
+      const rawDy = start.dy + Math.round(ev.clientY - start.y);
+      const dx = Math.min(maxDx, Math.max(minDx, rawDx));
+      const dy = Math.min(maxDy, Math.max(minDy, rawDy));
+      if (dx === start.dx && dy === start.dy) return;
+      moved = true;
+      setProject({
+        ...project,
+        dashboards: dashboards.map((d) => (d.id === dashboard.id
+          ? { ...d, widgets: d.widgets.map((x) => (x.id === widgetId ? { ...x, dx, dy } : x)) }
+          : d)),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (moved) void persistProject();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   return (
@@ -273,7 +392,16 @@ export default function DashboardsView() {
           </div>
 
           <div className="panel">
-            <h2>{dashboard.name}</h2>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ margin: 0 }}>{dashboard.name}</h2>
+              <button
+                className="btn secondary"
+                title="Todos os cards voltam ao tamanho padrão do tipo (KPI 210px, grafico 280px, tabela 280px) em layout limpo; os ajustes finos sao zerados"
+                onClick={standardizeWidgets}
+              >
+                Padronizar cards
+              </button>
+            </div>
             {dashboard.widgets.length === 0 ? (
               <p className="muted">
                 Nenhum widget. Execute uma analise no Construtor e use "Salvar no dashboard".
@@ -284,60 +412,98 @@ export default function DashboardsView() {
             ) : (
               <ResponsiveGridLayout
                 className="dashboard-grid"
-                cols={{ lg: 12, md: 10, sm: 6, xs: 4 }}
-                rowHeight={ROW_HEIGHT}
-                isDraggable
-                isResizable
-                // Widgets are draggable from anywhere, but interactive controls
-                // must not start a drag: without this, a real click on a button
-                // (mousedown) engages react-draggable and swallows the click, so
-                // the adjust panel buttons only apply after an explicit drag.
-                draggableCancel="button, select, input, label"
+                // Fixed 12 columns at every breakpoint (same reason as the
+                // report grid): the width buttons and clamps assume 12 cols,
+                // and the default breakpoints dropped narrow containers to
+                // 6 cols, breaking the percentage buttons.
+                cols={{ lg: 12, md: 12, sm: 12, xs: 12, xxs: 12 }}
+                rowHeight={DASH_ROW_HEIGHT}
+                // Fine grid: 1px rows, 0 vertical margin -> drag auto-adjust
+                // snaps exactly 1px; cards carry no dead space below charts.
+                margin={[DASH_GRID_MARGIN_X, DASH_GRID_MARGIN_Y]}
+                // Sem compactação automática: arrastar/redimensionar um card
+                // deixa os outros na posição salva (sem realinhamento automático).
+                compactType={null}
+                // Free pixel drag (dragWidget below) replaces react-grid-layout's
+                // own drag, which clamps items back into the grid columns and
+                // blocks movement toward the sides.
+                isDraggable={false}
+                // Resize uses the custom 1px handle below: react-grid-layout's
+                // built-in handle snaps width to columns (~8%), too coarse.
+                isResizable={false}
                 onLayoutChange={onLayoutChanged}
-                onDragStop={persistAfterUserInteraction}
-                onResizeStop={persistAfterUserInteraction}
               >
                 {dashboard.widgets.map((w) => (
                   <div
                     key={w.id}
-                    className="widget-card"
+                    className="dashboard-item"
                     data-grid={{ x: w.x, y: w.y, w: w.w, h: w.h, i: w.id }}
                   >
-                    <div className="widget-title">
-                      <span>{w.title}</span>
-                      {w.kind === 'chart' && (
+                    {/* The visual card sits inside the grid item: react-grid-layout
+                     * clones the item and overwrites its inline width/transform
+                     * with the cell placement, so the fine width delta (dw), the
+                     * horizontal/vertical offsets (dx, dy) and the free drag must
+                     * ride an inner element RGL never touches (same as reports). */}
+                    <div
+                      className="widget-card"
+                      onPointerDown={(e) => dragWidget(w.id, e)}
+                      style={{
+                        width: w.dw ? `calc(100% + ${w.dw}px)` : '100%',
+                        ...(w.dx || w.dy
+                          ? { transform: `translate(${w.dx ?? 0}px, ${w.dy ?? 0}px)` }
+                          : {}),
+                      }}
+                    >
+                      {/* Sem faixa de titulo externa: o nome vive dentro do card
+                       * (label do KPI ou .widget-inner-title). Controles flutuam
+                       * no canto superior direito. */}
+                      <div className="widget-corner">
+                        {w.kind === 'chart' && (
+                          <button
+                            className="btn secondary small"
+                            onClick={() => setAdjustId(adjustId === w.id ? null : w.id)}
+                          >
+                            {adjustId === w.id ? 'Fechar ajustes' : 'Ajustar'}
+                          </button>
+                        )}
                         <button
-                          className="btn secondary small"
-                          onClick={() => setAdjustId(adjustId === w.id ? null : w.id)}
+                          className="btn danger small icon-x"
+                          title="Remover widget"
+                          aria-label={`Remover widget ${w.title}`}
+                          onClick={() => removeWidget(w.id)}
                         >
-                          {adjustId === w.id ? 'Fechar ajustes' : 'Ajustar'}
+                          ×
                         </button>
-                      )}
-                      <button
-                        className="btn danger small"
-                        onClick={() => removeWidget(w.id)}
-                      >
-                        Remover
-                      </button>
-                    </div>
-                    <div className="widget-body">
-                      {w.kind === 'chart' && adjustId === w.id && (
-                        <ChartAdjust
+                      </div>
+                      <div className="widget-body">
+                        {w.kind !== 'indicator' && (
+                          <div className="widget-inner-title">{w.title}</div>
+                        )}
+                        {w.kind === 'chart' && adjustId === w.id && (
+                          <ChartAdjust
+                            widget={w}
+                            onChange={(opts) => updateWidgetOpts(w.id, opts)}
+                            onResize={(patch) => updateWidgetSize(w.id, patch)}
+                          />
+                        )}
+                        <WidgetBody
                           widget={w}
-                          onChange={(opts) => updateWidgetOpts(w.id, opts)}
-                          onResize={(patch) => updateWidgetSize(w.id, patch)}
+                          model={project.model}
+                          indicators={project.indicators}
+                          measures={project.measures}
+                          chartHeight={
+                            w.kind === 'chart'
+                              ? Math.max(120, dashChartPixelHeight(w.h) - (adjustId === w.id ? ADJUST_PANEL_PX : 0))
+                              : undefined
+                          }
                         />
-                      )}
-                      <WidgetBody
-                        widget={w}
-                        model={project.model}
-                        indicators={project.indicators}
-                        measures={project.measures}
-                        chartHeight={
-                          w.kind === 'chart' && adjustId === w.id
-                            ? Math.max(120, w.h * ROW_HEIGHT - 44 - 62)
-                            : undefined
-                        }
+                      </div>
+                      {/* Custom SE resize handle: 1px steps in both directions. */}
+                      <div
+                        className="widget-resize-handle"
+                        title="Redimensionar em passos de 1px (altura e largura)"
+                        aria-label={`Redimensionar widget ${w.title} em passos de 1px`}
+                        onPointerDown={(e) => resizeWidget(w.id, e)}
                       />
                     </div>
                   </div>
@@ -352,13 +518,13 @@ export default function DashboardsView() {
 }
 
 /** Per-widget adjustments for crowded charts: grid size (width fraction,
- * height), category-label rotation, legend placement/scroll, and zoom. Changes
- * apply live and persist to the widget record; "Restaurar padrao" clears the
- * display options back to automatic behavior. */
+ * height in 1px steps), category-label rotation, legend placement/scroll,
+ * and zoom. Changes apply live and persist to the widget record; "Restaurar
+ * padrao" clears the display options back to automatic behavior. */
 function ChartAdjust({ widget, onChange, onResize }: {
   widget: WidgetRecord;
   onChange: (opts: ChartDisplayOptions | undefined) => void;
-  onResize: (patch: { x?: number; w?: number; h?: number }) => void;
+  onResize: (patch: { x?: number; w?: number; h?: number; dw?: number }) => void;
 }) {
   const initial = widget.chartOpts ?? {};
   const [rotate, setRotate] = useState(initial.axisRotate !== undefined ? String(initial.axisRotate) : '');
@@ -389,25 +555,27 @@ function ChartAdjust({ widget, onChange, onResize }: {
             key={o.label}
             className={`btn secondary small ${widget.w === o.cols ? 'active-width' : ''}`}
             title={o.title}
-            onClick={() => onResize({ w: o.cols, x: clampX(widget.x, o.cols) })}
+            // Absolute preset: clear the pixel width delta (dw) so the card
+            // lands exactly on its fraction of the grid.
+            onClick={() => onResize({ w: o.cols, x: clampX(widget.x, o.cols), dw: 0 })}
           >
             {o.label}
           </button>
         ))}
         <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>
-          Altura {chartPixelHeight(widget.h)}px
+          Altura {dashChartPixelHeight(widget.h)}px
         </span>
         <button
           className="btn secondary small"
-          title="Diminuir altura"
-          onClick={() => onResize({ h: steppedRows(widget.h, -1) })}
+          title="Diminuir altura em 1px"
+          onClick={() => onResize({ h: dashSteppedRows(widget.h, -1) })}
         >
           −
         </button>
         <button
           className="btn secondary small"
-          title="Aumentar altura"
-          onClick={() => onResize({ h: steppedRows(widget.h, 1) })}
+          title="Aumentar altura em 1px"
+          onClick={() => onResize({ h: dashSteppedRows(widget.h, 1) })}
         >
           +
         </button>

@@ -14,7 +14,8 @@ interface Props {
   valueStart?: number;
   /** User display adjustments (label rotation, legend placement, zoom). */
   display?: ChartDisplayOptions;
-  height?: number;
+  /** Canvas height: px number, or a CSS length (e.g. '100%' to fill the card). */
+  height?: number | string;
 }
 
 export default function Chart({ result, type, legendCol, valueStart, display, height = 320 }: Props) {

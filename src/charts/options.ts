@@ -153,6 +153,14 @@ function applyDisplay(
     }
   }
 
+  // A pizza nao tem grid, entao a rosca guarda a propria margem da legenda:
+  // o centro se afasta do lado da legenda (top: desce; bottom: sobe; laterais
+  // e sem legenda: miolo). Cria um novo array — nunca muta o option base.
+  if (type === 'pie') {
+    const cy = pos === 'top' ? '56%' : pos === 'bottom' ? '44%' : '50%';
+    out.series = (out.series as Record<string, unknown>[]).map((s) => ({ ...s, center: ['50%', cy] }));
+  }
+
   // Zoom slider + wheel/pinch zoom. Categories live on yAxis for hbar.
   if (opts.dataZoom && type !== 'pie') {
     if (type === 'hbar') {
@@ -206,14 +214,30 @@ export function buildOption(
   };
 
   if (type === 'pie') {
+    // Formatted percentages: each slice label shows its percent and the
+    // tooltip adds the value and the percent, both pt-BR formatted.
+    const pct = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
     return applyDisplay({
       color: palette(th),
       textStyle: { color: th.text },
-      tooltip: { trigger: 'item', ...tooltipTheme },
+      tooltip: {
+        trigger: 'item',
+        ...tooltipTheme,
+        formatter: (p: { name: string; value: number; percent: number }) =>
+          `${p.name}: ${pct(p.value)} (${pct(p.percent)}%)`,
+      },
       legend: { textStyle: { color: th.text } },
       series: [{
         type: 'pie',
         radius: ['35%', '65%'],
+        // A pizza nao tem grid: o centro deslocado para baixo (56%) mantém a
+        // rosca e os rótulos de percentual com margem da legenda do topo.
+        center: ['50%', '56%'],
+        label: {
+          show: true,
+          color: th.text,
+          formatter: (p: { percent: number }) => `${pct(p.percent)}%`,
+        },
         data: categories.map((c, i) => ({ name: c, value: values[i] })),
       }],
     }, type, opts);
@@ -291,11 +315,13 @@ export function buildOption(
       break;
     }
     case 'area': {
+      // Controlled transparency: a discreet fill keeps the data readable
+      // without hiding the grid or the axis labels behind an opaque sheet.
       base.series = measureCols.map((col) => ({
         type: 'line',
         name: col.c.name,
         data: result.rows.map((r) => toNumber(r[col.i])),
-        areaStyle: {},
+        areaStyle: { opacity: 0.25 },
         smooth: false,
       }));
       break;

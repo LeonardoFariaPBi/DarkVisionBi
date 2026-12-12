@@ -10,10 +10,10 @@ import { IndicatorRecord, WidgetRecord } from '../../storage/db';
 import { ChartType } from '../../charts/options';
 import Chart from '../../charts/Chart';
 import DataTable from './DataTable';
-import { ROW_HEIGHT } from '../widgetSize';
+import { DASH_CHROME_PX, DASH_ROW_HEIGHT } from '../widgetSize';
 
 /** Chart widget: runs its saved AnalysisSpec and renders an ECharts chart. */
-export function ChartWidget({ widget, model, height, measures }: { widget: WidgetRecord; model: DataModel; height?: number; measures?: MeasureDefinition[] }) {
+export function ChartWidget({ widget, model, height, measures }: { widget: WidgetRecord; model: DataModel; height?: number | string; measures?: MeasureDefinition[] }) {
   const [result, setResult] = useState<QueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,7 +66,7 @@ export function ChartWidget({ widget, model, height, measures }: { widget: Widge
       legendCol={legendCol}
       valueStart={valueStart}
       display={widget.chartOpts}
-      height={height ?? Math.max(160, widget.h * ROW_HEIGHT - 44)}
+      height={height ?? Math.max(160, widget.h * DASH_ROW_HEIGHT - DASH_CHROME_PX)}
     />
   );
 }
@@ -175,7 +175,7 @@ export function WidgetBody({ widget, model, indicators, measures, chartHeight }:
   model: DataModel;
   indicators: IndicatorRecord[];
   measures?: MeasureDefinition[];
-  chartHeight?: number;
+  chartHeight?: number | string;
 }) {
   if (widget.kind === 'chart') return <ChartWidget widget={widget} model={model} height={chartHeight} measures={measures} />;
   if (widget.kind === 'table') return <TableWidget widget={widget} model={model} measures={measures} />;

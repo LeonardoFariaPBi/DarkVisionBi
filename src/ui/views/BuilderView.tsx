@@ -19,6 +19,7 @@ import { ChartType, CHART_TYPE_LABELS, ChartDisplayOptions } from '../../charts/
 import Chart from '../../charts/Chart';
 import DataTable from '../components/DataTable';
 import { WidgetRecord } from '../../storage/db';
+import { dashDefaultSize, migrateDashboardLayout } from '../widgetSize';
 
 const AGGS: AggFn[] = ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNT_DISTINCT', 'MEDIAN', 'STDDEV', 'VARIANCE'];
 const OPS: FilterOp[] = ['=', '!=', '>', '>=', '<', '<=', 'IN', 'NOT_IN', 'LIKE', 'BETWEEN', 'IS_NULL', 'IS_NOT_NULL'];
@@ -265,7 +266,11 @@ export default function BuilderView() {
       widgets: [],
       createdAt: new Date().toISOString(),
     };
+    // Migrate legacy 60px-row layouts once so the new widget's 1px-grid size
+    // matches the rest of the dashboard (same migration as DashboardsView).
+    migrateDashboardLayout(dashboard);
     const i = dashboard.widgets.length;
+    const { w, h } = dashDefaultSize('chart');
     const widget: WidgetRecord = {
       id: uuid(),
       kind: 'chart',
@@ -274,9 +279,9 @@ export default function BuilderView() {
       spec: buildSpec(),
       chartOpts,
       x: (i % 2) * 6,
-      y: Math.floor(i / 2) * 4,
-      w: 6,
-      h: 4,
+      y: Math.floor(i / 2) * h,
+      w,
+      h,
     };
     // Immutable update: pushing into dashboard.widgets/project.dashboards keeps
     // the same object identity, so React effects/memos never observe the change.
@@ -583,7 +588,7 @@ export default function BuilderView() {
                 ))}
                 {tab === 'chart' && (
                   <>
-                    <select value={chartType} onChange={(e) => setChartType(e.target.value as ChartType)}>
+                    <select aria-label="Tipo do grafico" value={chartType} onChange={(e) => setChartType(e.target.value as ChartType)}>
                       {(Object.keys(CHART_TYPE_LABELS) as ChartType[]).map((t) => (
                         <option key={t} value={t}>{CHART_TYPE_LABELS[t]}</option>
                       ))}

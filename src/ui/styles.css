@@ -289,6 +289,23 @@ button.btn.small.active-width {
   background: color-mix(in srgb, var(--accent) 16%, var(--panel));
   color: var(--text);
 }
+/* Compact removal "x" for widget cards: replaces the wide "Remover" button
+ * so the card header keeps more room for the title. */
+button.btn.icon-x {
+  width: 26px;
+  min-width: 26px;
+  padding: 4px 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+}
+/* Compact px input for fine height adjustment (1px steps) in card controls. */
+input.size-input {
+  width: 62px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
 
 /* ---- formulários (vidro) --------------------------------------------------- */
 
@@ -511,16 +528,34 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* ---- dashboards (widgets de vidro) ----------------------------------------- */
 
 .dashboard-grid { position: relative; }
+
+/* Fine grid (1px rows, 1px horizontal margin) mirrors the reports grid: the
+ * grid item is a plain cell container; the visual card (.widget-card) sits one
+ * level inside and carries the fine adjustments (dw width delta, dx translateX)
+ * that react-grid-layout must not touch. */
+.dashboard-grid .react-grid-item {
+  padding: 0;
+  box-sizing: border-box;
+}
+.dashboard-grid .dashboard-item {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
 .widget-card {
   background: var(--panel);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--border);
   border-radius: 16px;
+  width: 100%;
   height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  position: relative;
+  cursor: grab;
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -541,6 +576,63 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
   gap: 8px;
 }
 .widget-card .widget-body { flex: 1; min-height: 0; padding: 6px 10px; }
+/* Controles flutuantes no canto superior direito do card (Ajustar + remover ×).
+ * Substituem a faixa de titulo externa, que era onde ficava o "Remover". */
+.widget-corner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+/* Nome do widget dentro do card (graficos e tabelas). Os KPIs ja mostram o
+ * nome no label do .kpi-embed, entao nao usam esta classe. O padding direito
+ * deixa espacio para o × flutuante no canto; o inferior (12px) empurra o
+ * conteudo (canvas/tabela) para baixo, assim o × fica sempre FORA do grafico
+ * e nao cobre o conteudo. */
+.widget-inner-title {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 2px 34px 12px 4px;
+}
+/* KPI no dashboard: o × flutuante precisa ficar fora do painel do KPI. O
+ * margin-top reserva essa faixa no vidro do card; o min-height compensa para
+ * o painel continue preenchendo o corpo sem estourar (overflow hidden). */
+.widget-card .widget-body .kpi-embed {
+  margin-top: 28px;
+  min-height: calc(100% - 28px);
+}
+
+/* Custom SE resize handle (same as reports): 1px steps in both directions —
+ * the built-in react-grid-layout handle snaps width to columns, too coarse. */
+.widget-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.widget-resize-handle::after {
+  content: '';
+  position: absolute;
+  /* Inset 5px keeps the glyph's cornermost point at 11*sqrt(2) ~ 15.6px from
+   * the corner-arc centre, inside the card's 16px border-radius: the bracket
+   * is fully visible and hit-testable, not clipped by overflow: hidden. */
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  border-bottom-right-radius: 2px;
+}
+.widget-resize-handle:hover::after { border-color: var(--accent); }
 
 /* KPI embutido em widget (dashboard/relatório): preenche o corpo, centraliza e
    mantém os efeitos do card (barra de gradiente, moldura, glow no hover) sem os
@@ -686,17 +778,74 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
  * dashboards: drag anywhere, resize from the corner. */
 .report-grid { position: relative; }
 
-.report-item {
+/* Fine sizing: rows are 1px tall and the grid margin is [1, 0] with no cell
+ * padding, so cards move and align in 1px steps (1px gap between columns). */
+.report-grid .react-grid-item {
+  padding: 0;
+  box-sizing: border-box;
+}
+/* The grid item is a plain cell container: react-grid-layout clones it and
+ * overwrites its inline width/height/transform with the cell placement, so
+ * the visual card (.report-card) lives one level inside and carries the fine
+ * adjustments (dw width delta, dx translateX) RGL must not touch. */
+.report-grid .report-item {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+.report-grid .report-card {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  box-sizing: border-box;
+  /* Column flex: the body stretches to fill the card whatever the controls
+   * strip height (its buttons wrap on narrow cards), so the chart fills the
+   * card and its bottom stays 4px above the card edge. */
+  display: flex;
+  flex-direction: column;
+}
+
+/* Custom SE resize handle: 1px steps in both directions (the built-in
+ * react-grid-layout handle snaps width to columns, too coarse). */
+.report-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.report-resize-handle::after {
+  content: '';
+  position: absolute;
+  /* Inset 5px keeps the glyph's cornermost point at 11*sqrt(2) ~ 15.6px from
+   * the corner-arc centre, inside the card's 16px border-radius: the bracket
+   * is fully visible and hit-testable, not clipped by overflow: hidden. */
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  border-bottom-right-radius: 2px;
+}
+.report-resize-handle:hover::after { border-color: var(--accent); }
+
+/* Card surface (visual identity lives on .report-card, not the grid item). */
+.report-card {
   background: var(--panel);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--border);
   border-radius: 16px;
   overflow: hidden;
+  cursor: grab;
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.report-item:hover {
+.report-card:hover {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow),
     0 8px 24px color-mix(in srgb, var(--accent) 10%, transparent);
@@ -713,53 +862,43 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
   gap: 8px;
   flex-wrap: wrap;
 }
-.report-item .widget-title small {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.report-index {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  margin-right: 10px;
-  padding: 0 5px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
-}
-.report-item .widget-body { padding: 6px 10px; }
-.report-head { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+/* Body stretches (the card is a flex column); charts fill it with height:100%.
+ * Bottom padding 4px: the plot sits 4px above the card edge. */
+.report-item .widget-body { flex: 1; min-height: 0; padding: 6px 10px 4px; }
+.report-head { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .report-head h2 { font-size: 22px; letter-spacing: -0.02em; }
 .report-head .report-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 
 /* ---- impressão (relatório vira PDF pelo navegador) -------------------------- */
 
+/* Full-bleed page: the theme background covers the whole sheet so the saved
+ * PDF looks exactly like the screen. The 10mm padding on .main keeps text
+ * away from the physical print edge (printers clip ~5mm). */
+@page { margin: 0; }
+
 @media print {
   .no-print, .sidebar { display: none !important; }
   .app { display: block; height: auto; }
   #root { height: auto; }
-  .main { overflow: visible; height: auto; padding: 0; }
-  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .panel, .report-item, .kpi-card, .widget-card {
+  .main { overflow: visible; height: auto; padding: 10mm; }
+
+  /* Theme fidelity: the PDF must carry the active theme's background and
+   * colors, not a white "standard" sheet. Fixed attachment is unreliable in
+   * print (paints only the first page), so switch to scroll; exact
+   * color-adjust preserves every themed color and background. */
+  body {
+    background: var(--bg-grad) !important;
+    background-attachment: scroll !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+  .panel, .report-card, .kpi-card, .widget-card {
     box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     break-inside: avoid;
   }
-  .report-item { border: 1px solid var(--border); }
+  .report-card { border: 1px solid var(--border); }
 
   /* react-grid-layout posiciona os itens de forma absoluta dentro de um
      container de altura fixa; itens que cruzam a quebra de paginação são
@@ -772,14 +911,25 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
     transform: none !important;
     width: 100% !important;
     height: auto !important;
-    margin: 0 0 12px !important;
+    /* 1px vertical gap between stacked cards, matching the screen grid. */
+    margin: 0 0 1px !important;
   }
+  /* dx/dw are screen-only fine tuning: cards print in the static flow at full
+   * width, and the controls strip is excluded (PDF shows content only). */
+  .report-grid .report-card {
+    width: 100% !important;
+    height: auto !important;
+    transform: none !important;
+  }
+  .report-card .widget-title { display: none !important; }
   /* Charts renderizam com a largura da tela (~889px); na folha (~718px)
      escalam proporcionalmente em vez de serem cortados. */
   .report-grid .react-grid-item canvas {
     max-width: 100% !important;
     height: auto !important;
   }
+  .report-resize-handle { display: none !important; }
+  .widget-resize-handle { display: none !important; }
 }
 /* Visually hidden but available to screen readers (item 39). */
 .sr-only {
