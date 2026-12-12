@@ -1,0 +1,5 @@
+ID_Cliente,Categoria,Estado,Data,Quantidade,Valor_Venda
+1,Eletronicos,SP,2025-01-10,2,200
+2,Moveis,RJ,2025-01-20,1,150
+3,Eletronicos,SP,2025-02-05,4,100
+1,Moveis,SP,2025-03-12,4,50

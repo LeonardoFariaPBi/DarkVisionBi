@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DataVision BI</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Aplica o tema salvo antes do React montar (evita flash de tema errado).
+      try {
+        var t = localStorage.getItem('dvb:theme');
+        if (t) document.documentElement.dataset.theme = t;
+      } catch (e) { /* storage indisponivel */ }
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

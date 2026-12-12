@@ -1,0 +1,795 @@
+/* ============================================================================
+   DataVision BI — Liquid Glass design system
+   ---------------------------------------------------------------------------
+   Adaptado da linguagem Liquid Glass (iOS 26) para web/CSS:
+   - Painéis translúcidos com backdrop-filter (blur + saturate).
+   - Reflexo de luz: highlight interno no topo de cada superfície de vidro.
+   - Tint por tema (accent + accent-2) em botões, barras e destaques.
+   - Estados interativos: hover eleva e acende o brilho.
+   - Fundo "mesh" gradiente atrás do vidro — é o que o blur refrata.
+   5 temas: light · dark · aurora · ocean · sunset  (data-theme no <html>).
+   ========================================================================== */
+
+:root {
+  /* base sólida (cabeçalhos de tabela, badges, chips) */
+  --bg: #eef1f6;
+  /* mesh gradiente atrás do vidro */
+  --bg-grad:
+    radial-gradient(1100px 700px at 12% 8%, rgba(37, 99, 235, 0.12), transparent 60%),
+    radial-gradient(900px 620px at 88% 18%, rgba(124, 58, 237, 0.10), transparent 60%),
+    radial-gradient(820px 820px at 55% 100%, rgba(13, 148, 136, 0.09), transparent 60%),
+    #eef1f6;
+
+  /* superfícies de vidro */
+  --panel: rgba(255, 255, 255, 0.72);
+  --panel-strong: rgba(255, 255, 255, 0.88);
+  --border: rgba(15, 23, 42, 0.14);
+  --glass-blur: blur(18px) saturate(150%);
+  --glass-highlight: rgba(255, 255, 255, 0.70);
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.10);
+
+  --text: #1c2028;
+  --muted: #5b6472;
+  --accent: #2563eb;
+  --accent-2: #7c3aed;
+  --accent-text: #ffffff;
+  --danger: #dc2626;
+  --ok: #16a34a;
+  --warn: #d97706;
+
+  /* barra lateral (vidro) */
+  --sidebar: rgba(255, 255, 255, 0.60);
+  --sidebar-text: #45506a;
+  --sidebar-brand: #1c2028;
+  --sidebar-active: rgba(37, 99, 235, 0.14);
+  --sidebar-active-text: #1d4ed8;
+
+  font-size: 15px;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0d111a;
+  --bg-grad:
+    radial-gradient(1100px 700px at 15% 10%, rgba(59, 130, 246, 0.16), transparent 60%),
+    radial-gradient(900px 620px at 85% 22%, rgba(139, 92, 246, 0.14), transparent 60%),
+    radial-gradient(820px 820px at 60% 100%, rgba(13, 148, 136, 0.10), transparent 60%),
+    #0d111a;
+  --panel: rgba(23, 29, 41, 0.62);
+  --panel-strong: rgba(23, 29, 41, 0.85);
+  --border: rgba(148, 163, 184, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  --text: #e6e9f0;
+  --muted: #93a0b4;
+  --accent: #3b82f6;
+  --accent-2: #8b5cf6;
+  --accent-text: #ffffff;
+  --sidebar: rgba(13, 17, 26, 0.62);
+  --sidebar-text: #aab4c8;
+  --sidebar-brand: #ffffff;
+  --sidebar-active: rgba(59, 130, 246, 0.20);
+  --sidebar-active-text: #ffffff;
+}
+
+:root[data-theme='aurora'] {
+  --bg: #07110f;
+  --bg-grad:
+    radial-gradient(1100px 750px at 12% 12%, rgba(16, 185, 129, 0.22), transparent 60%),
+    radial-gradient(950px 650px at 85% 20%, rgba(139, 92, 246, 0.20), transparent 60%),
+    radial-gradient(850px 850px at 55% 100%, rgba(20, 184, 166, 0.18), transparent 60%),
+    #07110f;
+  --panel: rgba(12, 30, 26, 0.58);
+  --panel-strong: rgba(12, 30, 26, 0.85);
+  --border: rgba(94, 234, 212, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.50);
+  --text: #e7f5f0;
+  --muted: #8fb5aa;
+  --accent: #0d9488;
+  --accent-2: #7c3aed;
+  --accent-text: #ffffff;
+  --sidebar: rgba(7, 17, 15, 0.62);
+  --sidebar-text: #9fc9bd;
+  --sidebar-brand: #eafff7;
+  --sidebar-active: rgba(16, 185, 129, 0.20);
+  --sidebar-active-text: #d1fae5;
+}
+
+:root[data-theme='ocean'] {
+  --bg: #060b16;
+  --bg-grad:
+    radial-gradient(1100px 750px at 15% 10%, rgba(14, 165, 233, 0.22), transparent 60%),
+    radial-gradient(950px 650px at 85% 22%, rgba(99, 102, 241, 0.20), transparent 60%),
+    radial-gradient(850px 850px at 55% 100%, rgba(6, 182, 212, 0.18), transparent 60%),
+    #060b16;
+  --panel: rgba(10, 22, 38, 0.58);
+  --panel-strong: rgba(10, 22, 38, 0.85);
+  --border: rgba(125, 211, 252, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.50);
+  --text: #e8f2fb;
+  --muted: #8ea9c4;
+  --accent: #0284c7;
+  --accent-2: #4f46e5;
+  --accent-text: #ffffff;
+  --sidebar: rgba(6, 11, 22, 0.62);
+  --sidebar-text: #9fb8d4;
+  --sidebar-brand: #eaf6ff;
+  --sidebar-active: rgba(14, 165, 233, 0.20);
+  --sidebar-active-text: #dbeafe;
+}
+
+:root[data-theme='sunset'] {
+  --bg: #140b0a;
+  --bg-grad:
+    radial-gradient(1100px 750px at 15% 12%, rgba(245, 158, 11, 0.20), transparent 60%),
+    radial-gradient(950px 650px at 85% 20%, rgba(244, 63, 94, 0.20), transparent 60%),
+    radial-gradient(850px 850px at 55% 100%, rgba(251, 146, 60, 0.16), transparent 60%),
+    #140b0a;
+  --panel: rgba(32, 18, 14, 0.58);
+  --panel-strong: rgba(32, 18, 14, 0.85);
+  --border: rgba(253, 186, 116, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.50);
+  --text: #fbeee6;
+  --muted: #c4a392;
+  --accent: #ea580c;
+  --accent-2: #e11d48;
+  --accent-text: #ffffff;
+  --sidebar: rgba(20, 11, 10, 0.62);
+  --sidebar-text: #d4b39a;
+  --sidebar-brand: #fff3e6;
+  --sidebar-active: rgba(245, 158, 11, 0.20);
+  --sidebar-active-text: #fef3c7;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background: var(--bg-grad);
+  background-attachment: fixed;
+  color: var(--text);
+}
+
+#root { height: 100vh; }
+
+.app {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  height: 100vh;
+}
+
+/* ---- barra lateral (vidro) ------------------------------------------------ */
+
+.sidebar {
+  background: var(--sidebar);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--border);
+  color: var(--sidebar-text);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.sidebar .brand {
+  padding: 16px;
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--sidebar-brand);
+  letter-spacing: 0.3px;
+}
+
+.sidebar .brand small {
+  display: block;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--sidebar-text);
+  margin-top: 2px;
+}
+
+.sidebar nav { flex: 1; }
+
+.sidebar button.nav-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 16px;
+  background: none;
+  border: none;
+  color: var(--sidebar-text);
+  cursor: pointer;
+  font-size: 14px;
+  border-left: 3px solid transparent;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sidebar button.nav-item:hover {
+  background: var(--sidebar-active);
+  color: var(--sidebar-brand);
+}
+.sidebar button.nav-item.active {
+  background: var(--sidebar-active);
+  color: var(--sidebar-active-text);
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+.sidebar .status {
+  padding: 12px 16px;
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.main {
+  overflow-y: auto;
+  padding: 20px 24px;
+}
+
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 18px 0 8px; }
+.subtitle { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+
+/* ---- painel / cartão de vidro --------------------------------------------- */
+
+.panel {
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+}
+
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.row > * { margin: 0; }
+
+/* ---- botões (vidro + tint, interativos) ----------------------------------- */
+
+button.btn {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--accent-text);
+  border: none;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+button.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+button.btn:active:not(:disabled) { transform: translateY(0); }
+button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+button.btn.secondary {
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+button.btn.secondary:hover:not(:disabled) { border-color: var(--accent); }
+button.btn.danger {
+  background: var(--danger);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px rgba(220, 38, 38, 0.35);
+}
+button.btn.small { padding: 4px 10px; font-size: 13px; }
+/* Selected width button in the report toolbar. */
+button.btn.small.active-width {
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  color: var(--text);
+}
+
+/* ---- formulários (vidro) --------------------------------------------------- */
+
+input[type='text'], input[type='password'], input[type='number'], select, textarea {
+  background: var(--panel-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+input[type='text']:focus, input[type='password']:focus, input[type='number']:focus,
+select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* ---- tabelas --------------------------------------------------------------- */
+
+table.grid {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+table.grid th, table.grid td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+table.grid th {
+  background: var(--bg);
+  position: sticky;
+  top: 0;
+}
+table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.scroll-x { overflow-x: auto; max-height: 480px; overflow-y: auto; }
+
+/* ---- badges / avisos ------------------------------------------------------- */
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.err { color: var(--danger); border-color: var(--danger); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+
+.muted { color: var(--muted); }
+.error-box {
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.ok-box {
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.warn-box {
+  background: rgba(217, 119, 6, 0.08);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+/* ---- dropzones / chips / campos (construtor) ------------------------------- */
+
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  min-height: 60px;
+  padding: 8px;
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.dropzone.over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 4px 10px;
+  margin: 3px;
+  font-size: 13px;
+  cursor: grab;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.chip button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.field-list { max-height: 320px; overflow-y: auto; }
+.field-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: grab;
+  font-size: 13px;
+  transition: background 0.15s ease;
+}
+.field-item:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.field-item .type { color: var(--muted); font-size: 11px; }
+
+/* ---- KPI (destaque de dashboard) ------------------------------------------- */
+
+.kpi-card {
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px 22px;
+  min-width: 180px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.kpi-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow),
+    0 10px 28px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+.kpi-card .label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.kpi-card .label .muted { text-transform: none; font-weight: 400; }
+.kpi-card .value {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  margin-top: 6px;
+  background: linear-gradient(120deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---- assistente (chat) ----------------------------------------------------- */
+
+.chat-log {
+  max-height: 420px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+}
+.chat-msg {
+  padding: 10px 14px;
+  border-radius: 12px;
+  max-width: 85%;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.chat-msg.user {
+  align-self: flex-end;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--accent-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.chat-msg.assistant {
+  align-self: flex-start;
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+/* ---- dashboards (widgets de vidro) ----------------------------------------- */
+
+.dashboard-grid { position: relative; }
+.widget-card {
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.widget-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow),
+    0 8px 24px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.widget-card .widget-title {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.widget-card .widget-body { flex: 1; min-height: 0; padding: 6px 10px; }
+
+/* KPI embutido em widget (dashboard/relatório): preenche o corpo, centraliza e
+   mantém os efeitos do card (barra de gradiente, moldura, glow no hover) sem os
+   paddings do .kpi-card solto — assim nunca é cortado pelo overflow do grid. */
+.widget-body .kpi-embed {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 14px;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.widget-body .kpi-embed::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+.widget-body .kpi-embed:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight),
+    0 8px 24px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.widget-body .kpi-embed .label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+}
+.widget-body .kpi-embed .value {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  background: linear-gradient(120deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  overflow-wrap: anywhere;
+}
+
+/* Prévia de 5 linhas no construtor de indicadores (tabelas base e do filtro) */
+.preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.preview-box {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  min-width: 0;
+}
+.preview-box .grid {
+  font-size: 12px;
+}
+.preview-box td.pick {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.preview-box td.pick:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* ---- progresso ------------------------------------------------------------- */
+
+.progress-bar {
+  height: 6px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.progress-bar > div {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+.diagram-wrap { overflow-x: auto; }
+
+/* ---- seletor de temas (Configurações) -------------------------------------- */
+
+.theme-picker { display: flex; gap: 10px; flex-wrap: wrap; }
+.theme-swatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.theme-swatch:hover { transform: translateY(-1px); border-color: var(--accent); }
+.theme-swatch.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent),
+    0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.swatch-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--sw-a, var(--accent)), var(--sw-b, var(--accent-2)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  flex: none;
+}
+.swatch-label { font-weight: 600; }
+
+/* ---- acessibilidade: reduzir movimento ------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  button.btn:hover:not(:disabled), .theme-swatch:hover { transform: none; }
+}
+
+/* ---- relatórios ------------------------------------------------------------- */
+
+/* Items are placed freely on a 12-column react-grid-layout grid, like the
+ * dashboards: drag anywhere, resize from the corner. */
+.report-grid { position: relative; }
+
+.report-item {
+  background: var(--panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.report-item:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow),
+    0 8px 24px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.report-item .widget-title {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.report-item .widget-title small {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.report-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.report-item .widget-body { padding: 6px 10px; }
+.report-head { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.report-head h2 { font-size: 22px; letter-spacing: -0.02em; }
+.report-head .report-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+/* ---- impressão (relatório vira PDF pelo navegador) -------------------------- */
+
+@media print {
+  .no-print, .sidebar { display: none !important; }
+  .app { display: block; height: auto; }
+  #root { height: auto; }
+  .main { overflow: visible; height: auto; padding: 0; }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .panel, .report-item, .kpi-card, .widget-card {
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    break-inside: avoid;
+  }
+  .report-item { border: 1px solid var(--border); }
+
+  /* react-grid-layout posiciona os itens de forma absoluta dentro de um
+     container de altura fixa; itens que cruzam a quebra de paginação são
+     cortados no PDF (elementos absolutos não fragmentam). Achatar para um
+     fluxo estático linear garante que todo widget imprima inteiro, na ordem
+     do relatório. */
+  .report-grid { height: auto !important; }
+  .report-grid .react-grid-item {
+    position: static !important;
+    transform: none !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 0 12px !important;
+  }
+  /* Charts renderizam com a largura da tela (~889px); na folha (~718px)
+     escalam proporcionalmente em vez de serem cortados. */
+  .report-grid .react-grid-item canvas {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+}
+/* Visually hidden but available to screen readers (item 39). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
