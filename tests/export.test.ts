@@ -1,6 +1,6 @@
 // CSV export: formula-injection neutralization and quoting.
 import { describe, expect, it } from 'vitest';
-import { toCsv, toJson } from '../src/services/export';
+import { toCsv, toJson, csvWithBom } from '../src/services/export';
 import type { QueryResult } from '../src/core/types';
 
 function res(rows: (string | number | boolean | null)[][]): QueryResult {
@@ -36,6 +36,21 @@ describe('toCsv', () => {
     expect(csv).toContain('"say ""hi"""');
     expect(csv).toContain('"line1\nline2"');
     expect(csv).toContain('"x;y"');
+  });
+});
+
+describe('csvWithBom', () => {
+  it('starts with the UTF-8 BOM and keeps the CSV payload intact', () => {
+    const r = res([['São Paulo', 'a,b']]);
+    const s = csvWithBom(r);
+    expect(s.startsWith('\uFEFF')).toBe(true);
+    expect(s.slice(1)).toBe(toCsv(r));
+  });
+
+  it('keeps accents intact (they survive the BOM prefix)', () => {
+    const s = csvWithBom(res([['Ação', 'ção', 'ç']])).slice(1);
+    expect(s).toContain('Ação');
+    expect(s).toContain('ção');
   });
 });
 

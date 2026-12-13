@@ -98,9 +98,10 @@ function credsFromEnv(env: Record<string, string>): PgCreds | null {
   return credsFrom(merged);
 }
 
-// Text of a downloadable/uploadable config file. With a session: the current
-// credentials (so the client can keep them on their own machine). Without: an
-// empty template to fill in.
+// Text of a downloadable/uploadable config file. With the caller's own
+// session credentials: the current values (so the client can keep them on
+// their own machine). Without: an empty template to fill in. The server's
+// .env.local credentials are never part of an export.
 function buildExport(creds: PgCreds | null): string {
   const header = [
     '# DataVision BI - configuracao PostgreSQL (somente leitura).',
@@ -490,12 +491,12 @@ export function pgBridgePlugin(): Plugin {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/pg/export') {
-        // Caller's own credentials, or (loopback only) the env credentials,
-        // or an empty template. Text download; never another client's secrets.
-        const own = token ? sessions.get(token) ?? null : null;
-        const creds = own?.creds
-          ?? (isLoopback(req.socket.remoteAddress) ? envSession?.creds ?? null : null);
-        const data = buildExport(creds);
+        // Caller's OWN session credentials (form/upload) or an empty template.
+        // The developer's .env.local credentials are NEVER exported — even on
+        // loopback — so "Baixar .env" is a clean template, never a way to
+        // extract the server's env secrets.
+        const own = token ? sessions.get(token)?.creds ?? null : null;
+        const data = buildExport(own);
         res.writeHead(200, {
           'Content-Type': 'text/plain; charset=utf-8',
           'Content-Disposition': 'attachment; filename="datavision-pg.env"',

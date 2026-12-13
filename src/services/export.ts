@@ -26,6 +26,13 @@ export function toCsv(result: QueryResult): string {
   return lines.join('\n');
 }
 
+// CSV text WITH the UTF-8 BOM (EF BB BF), for the downloaded file: without a
+// BOM Excel assumes the system ANSI code page and mangles accents (ã/ç/é in
+// pt-BR). toCsv itself stays BOM-free — it is the pure payload.
+export function csvWithBom(result: QueryResult): string {
+  return '\uFEFF' + toCsv(result);
+}
+
 export function toJson(result: QueryResult): string {
   // Deduplicate column names: homonymous columns (e.g. SELECT * with a join)
   // would collide as object keys and silently lose data.
@@ -70,7 +77,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
 export function exportResult(result: QueryResult, format: ExportFormat, filename: string): void {
   const safe = filename.replace(/[^A-Za-z0-9_-]/g, '_') || 'export';
   if (format === 'csv') {
-    downloadBlob(new Blob([toCsv(result)], { type: 'text/csv;charset=utf-8' }), `${safe}.csv`);
+    downloadBlob(new Blob([csvWithBom(result)], { type: 'text/csv;charset=utf-8' }), `${safe}.csv`);
   } else if (format === 'json') {
     downloadBlob(new Blob([toJson(result)], { type: 'application/json' }), `${safe}.json`);
   } else {

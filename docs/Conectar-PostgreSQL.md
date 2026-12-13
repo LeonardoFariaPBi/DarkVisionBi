@@ -39,10 +39,12 @@ Prefira um usuário **somente leitura** no Postgres (a ponte nunca escreve).
 Quando o servidor do app é compartilhado e o cliente só acessa pelo navegador,
 ele pode guardar as credenciais **na máquina dele**:
 
-1. Clique **Baixar .env** (com uma conexão ativa, baixa as credenciais atuais;
-   sem conexão, baixa um modelo vazio para preencher).
+1. Clique **Baixar .env**: com uma conexão ativa **deste navegador**
+   (formulário ou upload), baixa as credenciais dessa sessão; sem sessão,
+   baixa um **modelo vazio** para preencher. As credenciais do `.env.local`
+   do servidor nunca são baixadas.
 2. Preencha o arquivo (chaves `DVB_*`) onde quiser.
-3. De volta na tela, use o seletor de arquivo (painel do formulário) para
+3. De volta na tela, use o botão **Escolher arquivo .env** para
    **enviar o .env** — o app lê, conecta e já lista as tabelas.
 4. **Baixar .env** novamente a qualquer momento para levar a configuração
    ativa junto.
