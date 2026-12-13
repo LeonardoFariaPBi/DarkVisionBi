@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { pgBridgePlugin } from './server/pg-bridge';
 
 // App build config. Vitest config lives in vitest.config.ts (separate file:
 // vitest bundles its own vite types, which clash with vite 6 plugin types).
@@ -10,6 +11,10 @@ import path from 'node:path';
 // DV_AI_PROXY in .env.local (e.g. DV_AI_PROXY=http://127.0.0.1:1005) and use
 // http://localhost:1000/dv-ai/v1 as the AI base URL in Configurations.
 // The proxy also carries the Host header the server expects (changeOrigin).
+//
+// PostgreSQL bridge: server/pg-bridge.ts serves a read-only API under /api/pg
+// on this same server (dev and preview). Credentials are entered in the app UI
+// or auto-loaded from DVB_* variables in .env.local.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const aiTarget = env.DV_AI_PROXY?.trim();
@@ -23,7 +28,7 @@ export default defineConfig(({ mode }) => {
       }
     : undefined;
   return {
-    plugins: [react()],
+    plugins: [react(), pgBridgePlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),
