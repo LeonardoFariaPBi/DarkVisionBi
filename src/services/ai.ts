@@ -29,6 +29,10 @@ export interface AIProvider {
   cloud: boolean;
   /** Short setup hint shown under the provider picker. */
   hint: string;
+  /** Past defaults this preset used. A saved config still pointing at one of
+   * them is treated as stale and auto-replaced when the settings open or the
+   * preset is (re-)selected, so old configs heal after the default changes. */
+  legacyBaseUrls?: string[];
 }
 
 export const AI_PROVIDERS: AIProvider[] = [
@@ -53,9 +57,10 @@ export const AI_PROVIDERS: AIProvider[] = [
     hint: 'Ative o Local Server na aba Developer do LM Studio (porta 1234).',
   },
   {
-    id: 'strata', label: 'Strata (local)', defaultBaseUrl: 'http://127.0.0.1:8080/v1',
+    id: 'strata', label: 'Strata (local)', defaultBaseUrl: 'http://localhost:1000/dv-ai/v1',
     needsKey: false, cloud: false,
-    hint: 'App Strata com servidor OpenAI-compatible em 127.0.0.1:8080.',
+    hint: 'App Strata com servidor OpenAI-compatible em 127.0.0.1:1005, acessado pelo proxy do app (DV_AI_PROXY no .env.local; app na porta 1000).',
+    legacyBaseUrls: ['http://127.0.0.1:8080/v1', 'http://localhost:8080/v1'],
   },
   {
     id: 'gemini', label: 'Google Gemini (nuvem)', defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
@@ -96,14 +101,20 @@ function looseUrl(u: string): string {
   return s;
 }
 
-/** Best-effort: which preset matches a saved base URL? Falls back to "custom". */
+/** Best-effort: which preset matches a saved base URL? Falls back to "custom".
+ * Legacy defaults of a preset also resolve to it, so configs saved before the
+ * default moved are still recognized (and healed by SettingsView). */
 export function guessProvider(baseUrl: string): AIProviderId {
   const u = looseUrl(baseUrl);
   if (!u) return 'custom';
   const hit = AI_PROVIDERS.find(
     (p) => p.defaultBaseUrl && normalizeBase(looseUrl(p.defaultBaseUrl)) === normalizeBase(u),
   );
-  return hit?.id ?? 'custom';
+  if (hit) return hit.id;
+  const legacyHit = AI_PROVIDERS.find(
+    (p) => (p.legacyBaseUrls ?? []).some((lu) => normalizeBase(looseUrl(lu)) === normalizeBase(u)),
+  );
+  return legacyHit?.id ?? 'custom';
 }
 
 export async function chatCompletion(config: AIConfig, messages: ChatMessage[]): Promise<string> {

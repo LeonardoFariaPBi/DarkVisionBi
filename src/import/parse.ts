@@ -82,7 +82,12 @@ export function gridsToTables(grids: GridResult[], fileName?: string): ParsedTab
 
     const headerRow = nonEmpty[0];
     const dataRows = nonEmpty.slice(1);
-    const colCount = Math.max(...headerRow.map((_, i) => i + 1), ...dataRows.map((r) => r.length), 0);
+    // Widest row wins. Never spread dataRows into Math.max: with 500k+ rows
+    // the argument count exceeds the JS call-stack limit (RangeError).
+    let colCount = headerRow.length;
+    for (const r of dataRows) {
+      if (r.length > colCount) colCount = r.length;
+    }
     if (colCount === 0) continue;
 
     // Header names: sanitized, unique, fallback Column_i.

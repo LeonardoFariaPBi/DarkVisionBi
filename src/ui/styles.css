@@ -928,8 +928,6 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
     max-width: 100% !important;
     height: auto !important;
   }
-  .report-resize-handle { display: none !important; }
-  .widget-resize-handle { display: none !important; }
 }
 /* Visually hidden but available to screen readers (item 39). */
 .sr-only {

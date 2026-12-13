@@ -73,6 +73,7 @@ describe('guessProvider', () => {
     expect(guessProvider('localhost:11434')).toBe('ollama');
     expect(guessProvider('http://localhost:8080/v1')).toBe('llamacpp');
     expect(guessProvider('http://127.0.0.1:8080/v1')).toBe('strata');
+    expect(guessProvider('http://localhost:1000/dv-ai/v1')).toBe('strata');
     expect(guessProvider('https://api.openai.com/v1')).toBe('openai');
     expect(guessProvider('https://generativelanguage.googleapis.com/v1beta/openai')).toBe('gemini');
   });

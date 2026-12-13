@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../../state/store';
 import { parseFile, ParsedTable } from '../../import/parse';
+import { sanitizeIdentifier } from '../../import/infer';
 import { addImportedTable, removeTable } from '../../storage/project';
 import { invalidateCache } from '../../services/analysis';
 
 interface PreviewItem {
   file: string;
   table: ParsedTable;
+  /** Editable table name (SQL identifier used at import). Defaults to the
+   * detected name; sanitized + deduplicated when the import runs. */
+  name: string;
   selected: boolean;
 }
 
@@ -30,7 +34,7 @@ export default function SourcesView() {
       for (const file of Array.from(files)) {
         const tables = await parseFile(file);
         for (const t of tables) {
-          items.push({ file: file.name, table: t, selected: true });
+          items.push({ file: file.name, table: t, name: t.name, selected: true });
           for (const w of t.warnings) warns.push(`${t.name}: ${w}`);
         }
       }
@@ -56,8 +60,17 @@ export default function SourcesView() {
     setMessage(null);
     try {
       let count = 0;
+      // Edited names become SQL identifiers: sanitize each one and keep them
+      // unique against existing tables and within this batch (a collision
+      // would overwrite or fail the DuckDB create).
+      const used = new Set(project.model.tables.map((t) => t.id));
       for (const item of previews.filter((p) => p.selected)) {
-        await addImportedTable(project, item.table);
+        const base = sanitizeIdentifier(item.name, item.table.name);
+        let candidate = base;
+        let n = 2;
+        while (used.has(candidate)) candidate = `${base}_${n++}`;
+        used.add(candidate);
+        await addImportedTable(project, { ...item.table, name: candidate });
         count++;
       }
       invalidateCache();
@@ -128,6 +141,10 @@ export default function SourcesView() {
       {previews.length > 0 && (
         <div className="panel">
           <h2>Pré-visualização ({previews.length} tabela(s) detectada(s))</h2>
+          <p className="subtitle" style={{ marginBottom: 10 }}>
+            Renomeie as tabelas antes de importar. O nome vira o identificador SQL:
+            espaços e símbolos viram _, e nomes duplicados recebem sufixo _2, _3…
+          </p>
           {previews.map((item, idx) => (
             <div key={`${item.file}:${item.table.name}#${idx}`} style={{ marginBottom: 12 }}>
               <div className="row">
@@ -140,7 +157,19 @@ export default function SourcesView() {
                     setPreviews(next);
                   }}
                 />
-                <strong>{item.table.name}</strong>
+                <input
+                  type="text"
+                  value={item.name}
+                  onChange={(e) => {
+                    const next = [...previews];
+                    next[idx] = { ...item, name: e.target.value };
+                    setPreviews(next);
+                  }}
+                  disabled={busy !== null}
+                  aria-label={`Nome da tabela detectada em ${item.file}`}
+                  title="Nome da tabela — na importacao vira o identificador SQL (espacos e simbolos viram _)"
+                  style={{ width: 220, fontSize: 13 }}
+                />
                 <span className="muted" style={{ fontSize: 13 }}>
                   de {item.file} — {item.table.rows.length} linha(s), {item.table.columns.length} coluna(s)
                 </span>

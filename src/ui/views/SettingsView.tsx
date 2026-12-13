@@ -6,6 +6,17 @@ import {
 import { exportDvb, importDvb, rebuildProject } from '../../storage/project';
 import { invalidateCache } from '../../services/analysis';
 
+/** Saved configs pointing at a preset's legacy default URL are stale (the
+ * default moved): swap in the current default so old configs heal without
+ * manual editing. Only matches known past defaults exactly. */
+function withFreshUrl(cfg: AIConfig): AIConfig {
+  const p = getProvider(cfg.provider ?? guessProvider(cfg.baseUrl));
+  if (!p?.legacyBaseUrls?.length) return cfg;
+  const cur = cfg.baseUrl.trim().replace(/\/+$/, '');
+  const stale = p.legacyBaseUrls.some((u) => u.replace(/\/+$/, '') === cur);
+  return stale ? { ...cfg, baseUrl: p.defaultBaseUrl } : cfg;
+}
+
 export default function SettingsView() {
   const aiConfig = useStore((s) => s.aiConfig);
   const setAiConfig = useStore((s) => s.setAiConfig);
@@ -15,7 +26,7 @@ export default function SettingsView() {
   const setProject = useStore((s) => s.setProject);
   const engineStatus = useStore((s) => s.engineStatus);
 
-  const [draft, setDraft] = useState<AIConfig>(aiConfig);
+  const [draft, setDraft] = useState<AIConfig>(() => withFreshUrl(aiConfig));
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [models, setModels] = useState<string[] | null>(null);
@@ -44,8 +55,11 @@ export default function SettingsView() {
     const cur = draft.baseUrl.trim();
     const prevDefault = (getProvider(providerId)?.defaultBaseUrl ?? '').trim().replace(/\/+$/, '');
     const curNorm = cur.replace(/\/+$/, '');
-    // Replace the URL only when empty or still the previous preset's default.
-    const autoUrl = !cur || curNorm === prevDefault || curNorm === next.defaultBaseUrl.replace(/\/+$/, '');
+    // Replace the URL only when empty, still the previous preset's default,
+    // the new preset's default, or one of the new preset's legacy defaults.
+    const legacy = (next.legacyBaseUrls ?? []).map((u) => u.replace(/\/+$/, ''));
+    const autoUrl = !cur || curNorm === prevDefault || curNorm === next.defaultBaseUrl.replace(/\/+$/, '')
+      || legacy.includes(curNorm);
     setDraft({ ...draft, provider: next.id, baseUrl: autoUrl ? next.defaultBaseUrl : cur });
     setModels(null);
     setModelsErr(null);
