@@ -11,6 +11,7 @@ import { uuid } from '../../core/uuid';
 import { WidgetRecord } from '../../storage/db';
 import { WidgetBody } from '../components/WidgetRenderer';
 import { chartTheme } from '../../charts/options';
+import { indicatorWidgetRecord } from '../builderWidgets';
 import {
   WIDTH_OPTIONS, GRID_COLS, clampX, clampNudge, clampWidthNudge, clampReportRows,
   ensureReportLayout, standardizeReportLayout,
@@ -46,9 +47,16 @@ export default function ReportsView() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Widget/indicator chosen from the add-dropdown (snapshot source).
+  const [pickId, setPickId] = useState('');
   // Hide the per-widget control strip (width/height/PNG/remove) for a clean
   // preview that matches the printed PDF. UI-only; not persisted.
   const [showControls, setShowControls] = useState(true);
+  // Item under the pointer (drag/resize start): raised above siblings so it
+  // stays on top. RGL only assigns z-index during its own drag/resize, which is
+  // disabled here, so without this DOM order decides stacking and an item
+  // dragged on top of another leaves the one underneath unreachable.
+  const [frontId, setFrontId] = useState<string | null>(null);
 
   if (!project) return null;
 
@@ -138,6 +146,39 @@ export default function ReportsView() {
     });
     await persistProject();
     setError(null);
+  };
+
+  /** Add the dropdown pick. Dashboard widgets are snapshotted as-is; a chosen
+   * indicator is first turned into a widget record (same shape the dashboards
+   * use), so reports can include indicators not yet placed on any dashboard. */
+  const addPicked = async () => {
+    if (!report) {
+      setError('Crie um relatório primeiro.');
+      return;
+    }
+    if (!pickId) {
+      setError('Escolha um widget ou indicador no dropdown.');
+      return;
+    }
+    let widget: WidgetRecord | null = null;
+    if (pickId.startsWith('w:')) {
+      const id = pickId.slice(2);
+      for (const d of project.dashboards) {
+        const w = d.widgets.find((x) => x.id === id);
+        if (w) { widget = w; break; }
+      }
+    } else if (pickId.startsWith('i:')) {
+      const id = pickId.slice(2);
+      const ind = project.indicators.find((x) => x.id === id);
+      if (ind) widget = indicatorWidgetRecord(ind);
+    }
+    if (!widget) {
+      setError('Widget ou indicador nao encontrado. Selecione outro.');
+      setPickId('');
+      return;
+    }
+    await addWidget(widget);
+    setPickId('');
   };
 
   const removeItem = async (idx: number) => {
@@ -272,6 +313,7 @@ export default function ReportsView() {
     e.stopPropagation();
     if (!report) return;
     const item = report.items[idx];
+    if (item) setFrontId(item.id);
     const cardEl = (e.currentTarget as HTMLElement).closest('.report-card');
     if (!item || !(cardEl instanceof HTMLElement)) return;
     const gridEl = cardEl.closest('.report-grid');
@@ -300,10 +342,14 @@ export default function ReportsView() {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       void persistProject();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    // A cancelled pointer (system gesture, lost touch) would otherwise leave
+    // onMove bound: the card keeps resizing with every later mouse move.
+    window.addEventListener('pointercancel', onUp);
   };
 
   const onLayoutChanged = (layout: { i: string; x: number; y: number; w: number; h: number }[]) => {
@@ -333,6 +379,9 @@ export default function ReportsView() {
     if (target.closest('button, select, input, label, .report-resize-handle')) return;
     e.preventDefault();
     const item = report.items[idx];
+    // Raise on pointerdown (even without movement) so an item clicked in its
+    // exposed area comes to the front and becomes fully draggable again.
+    if (item) setFrontId(item.id);
     const cardEl = e.currentTarget as HTMLElement;
     if (!item || !(cardEl instanceof HTMLElement)) return;
     const gridEl = cardEl.closest('.report-grid');
@@ -367,10 +416,14 @@ export default function ReportsView() {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       if (moved) void persistProject();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    // A cancelled pointer (system gesture, lost touch) would otherwise leave
+    // onMove bound: the card keeps moving with every later mouse move.
+    window.addEventListener('pointercancel', onUp);
   };
 
   const downloadChartPng = (e: MouseEvent, title: string) => {
@@ -502,34 +555,50 @@ export default function ReportsView() {
         <>
           <div className="panel no-print">
             <h2>Adicionar widgets ao relatório "{report.name}"</h2>
-            {project.dashboards.filter((d) => d.widgets.length > 0).length === 0 ? (
-              <p className="muted">
-                Nenhum widget nos dashboards. Monte widgets na seção Dashboards primeiro.
-              </p>
-            ) : (
-              project.dashboards
-                .filter((d) => d.widgets.length > 0)
-                .map((d) => (
-                  <div key={d.id} style={{ marginBottom: 12 }}>
-                    <strong>{d.name}</strong>
-                    <div className="row" style={{ marginTop: 6 }}>
-                      {d.widgets.map((w) => (
-                        <div
-                          key={w.id}
-                          className="row"
-                          style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '4px 8px' }}
-                        >
-                          <span style={{ fontSize: 13 }}>{w.title}</span>
-                          <span className="muted" style={{ fontSize: 11 }}>{KIND_LABEL[w.kind]}</span>
-                          <button className="btn secondary small" onClick={() => addWidget(w)}>
-                            + Adicionar
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))
-            )}
+            {(() => {
+              const dashGroups = project.dashboards.filter((d) => d.widgets.length > 0);
+              const hasIndicators = project.indicators.length > 0;
+              if (dashGroups.length === 0 && !hasIndicators) {
+                return (
+                  <p className="muted">
+                    Nenhum widget nos dashboards e nenhum indicador. Monte widgets na secao
+                    Dashboards ou crie indicadores na secao Indicadores.
+                  </p>
+                );
+              }
+              return (
+                <div className="row">
+                  <select
+                    aria-label="Widget ou indicador do relatório"
+                    value={pickId}
+                    onChange={(e) => setPickId(e.target.value)}
+                  >
+                    <option value="">Escolha um widget ou indicador…</option>
+                    {dashGroups.map((d) => (
+                      <optgroup key={d.id} label={d.name}>
+                        {d.widgets.map((w) => (
+                          <option key={w.id} value={`w:${w.id}`}>
+                            {w.title} ({KIND_LABEL[w.kind]})
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    {hasIndicators && (
+                      <optgroup label="Indicadores">
+                        {project.indicators.map((ind) => (
+                          <option key={ind.id} value={`i:${ind.id}`}>
+                            {ind.name} (Indicador)
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <button className="btn secondary" onClick={addPicked} disabled={!pickId}>
+                    Adicionar
+                  </button>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="panel report-print-area" id="report-print-area">
@@ -578,7 +647,10 @@ export default function ReportsView() {
                 {report.items.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="report-item"
+                    // widget-front rides the grid item: RGL merges the child's
+                    // className onto .react-grid-item, so the CSS z-index rule
+                    // raises this item above its siblings while it is active.
+                    className={"report-item" + (frontId === item.id ? " widget-front" : "")}
                     data-grid={{ x: item.x, y: item.y, w: item.w, h: item.h, i: item.id }}
                   >
                     {/* The visual card sits inside the grid item: react-grid-layout

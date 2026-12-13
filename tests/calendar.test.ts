@@ -30,9 +30,21 @@ describe('calendar', () => {
     const april = rows.find((r) => r.data === '2025-04-15')!;
     // Fiscal year starts in April: March belongs to previous fiscal year, month 12
     expect(march.mesFiscal).toBe(12);
-    expect(march.anoFiscal).toBe(2026);
+    // March 2025 belongs to FY2024 (Apr 2024 - Mar 2025), named by start year.
+    expect(march.anoFiscal).toBe(2024);
     expect(april.mesFiscal).toBe(1);
     expect(april.anoFiscal).toBe(2025);
+  });
+
+  it('names the fiscal year by its start year across the boundary', () => {
+    const rows = generateCalendar('2024-12-30', '2025-01-02', { fiscalStartMonth: 4 });
+    const dec = rows.find((r) => r.data === '2024-12-30')!;
+    const jan = rows.find((r) => r.data === '2025-01-02')!;
+    // FY2024 runs Apr 2024 - Mar 2025: Dec 2024 is month 9, Jan 2025 month 10.
+    expect(dec.anoFiscal).toBe(2024);
+    expect(dec.mesFiscal).toBe(9);
+    expect(jan.anoFiscal).toBe(2024);
+    expect(jan.mesFiscal).toBe(10);
   });
 
   it('throws when end is before start', () => {

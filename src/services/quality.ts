@@ -95,10 +95,13 @@ export async function qualityReport(model: DataModel): Promise<{ tables: TableQu
       oneTable = rel.fromTable; oneCol = rel.fromColumn; manyTable = rel.toTable; manyCol = rel.toColumn;
     }
     try {
+      // Columns are qualified with the table aliases: when both sides share a
+      // column name (e.g. the FK is named "id" on both tables), unqualified
+      // references are ambiguous and the orphan check fails.
       const res = await engine.query(
         `SELECT COUNT(*) FROM ${q(manyTable)} m
-         LEFT JOIN ${q(oneTable)} d ON ${q(manyCol)} = ${q(oneCol)}
-         WHERE ${q(manyCol)} IS NOT NULL AND ${q(oneCol)} IS NULL`,
+         LEFT JOIN ${q(oneTable)} d ON m.${q(manyCol)} = d.${q(oneCol)}
+         WHERE m.${q(manyCol)} IS NOT NULL AND d.${q(oneCol)} IS NULL`,
       );
       const orphanCount = Number(res.rows[0]?.[0] ?? 0);
       relations.push({

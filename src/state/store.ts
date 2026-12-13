@@ -6,7 +6,7 @@ import { ProjectRecord, getProject, saveProject } from '../storage/db';
 import { QueryResult } from '../core/types';
 
 export type ViewId =
-  | 'projects' | 'sources' | 'model' | 'explore' | 'builder' | 'pivot'
+  | 'projects' | 'sources' | 'model' | 'explore' | 'builder'
   | 'dashboards' | 'reports' | 'indicators' | 'advanced' | 'quality' | 'assistant'
   | 'exports' | 'calendar' | 'settings';
 
@@ -16,23 +16,63 @@ const LS_THEME = 'dvb:theme';
 const LS_VIEW = 'dvb:view';
 
 const VIEW_IDS: ViewId[] = [
-  'projects', 'sources', 'model', 'explore', 'builder', 'pivot',
+  'projects', 'sources', 'model', 'explore', 'builder',
   'dashboards', 'reports', 'indicators', 'advanced', 'quality', 'assistant',
   'exports', 'calendar', 'settings',
 ];
 
+// localStorage can throw (private mode, blocked storage, quota). The store
+// reads it at module evaluation, so an unguarded access would crash the app
+// at import. Degrade to memory-only instead of taking everything down.
+function lsGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function lsSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage bloqueado: a preferencia fica so em memoria */
+  }
+}
+
+function lsRemove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* storage bloqueado: nada a remover */
+  }
+}
+
 function loadView(): ViewId {
-  const v = localStorage.getItem(LS_VIEW);
+  const v = lsGet(LS_VIEW);
+  // 'pivot' era uma entrada duplicada do Construtor (mesma tela): quem tinha
+  // essa view salva cai no Construtor em vez de Projetos.
+  if (v === 'pivot') return 'builder';
   return VIEW_IDS.includes(v as ViewId) ? (v as ViewId) : 'projects';
 }
 
 function loadAiConfig(): AIConfig {
-  const raw = localStorage.getItem(LS_AI);
+  const raw = lsGet(LS_AI);
   if (!raw) return { baseUrl: '', apiKey: '', model: '' };
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed === 'object' && parsed !== null && typeof (parsed as AIConfig).baseUrl === 'string') {
-      return parsed as AIConfig;
+    if (typeof parsed === 'object' && parsed !== null) {
+      const c = parsed as Record<string, unknown>;
+      if (typeof c.baseUrl === 'string') {
+        // apiKey/model can be any JSON value in a hand-edited or legacy store;
+        // chatCompletion trims them, so a non-string would TypeError mid-chat.
+        return {
+          baseUrl: c.baseUrl,
+          apiKey: typeof c.apiKey === 'string' ? c.apiKey : '',
+          model: typeof c.model === 'string' ? c.model : '',
+          ...(typeof c.provider === 'string' ? { provider: c.provider } : {}),
+        };
+      }
     }
     console.warn('Configuracao de IA corrompida no navegador; usando valores padrao.');
   } catch {
@@ -53,7 +93,7 @@ export const THEME_META: Record<Theme, { label: string; swatch: [string, string]
 };
 
 function loadTheme(): Theme {
-  const t = localStorage.getItem(LS_THEME);
+  const t = lsGet(LS_THEME);
   return THEMES.includes(t as Theme) ? (t as Theme) : 'light';
 }
 
@@ -132,18 +172,18 @@ export const useStore = create<AppState>((set, get) => ({
   project: null,
   setProject: (p) => {
     if (p) {
-      localStorage.setItem(LS_LAST_PROJECT, p.id);
+      lsSet(LS_LAST_PROJECT, p.id);
       // Legacy projects may predate the reports field; normalize at the boundary
       // so views never mutate state during render.
       if (!p.reports) p.reports = [];
     } else {
-      localStorage.removeItem(LS_LAST_PROJECT);
+      lsRemove(LS_LAST_PROJECT);
     }
     set({ project: p });
   },
 
   reloadProject: async () => {
-    const id = localStorage.getItem(LS_LAST_PROJECT);
+    const id = lsGet(LS_LAST_PROJECT);
     if (!id) return;
     const p = await getProject(id);
     if (p) {
@@ -165,14 +205,21 @@ export const useStore = create<AppState>((set, get) => ({
       set({ persistError: e instanceof Error ? e.message : String(e) });
       return;
     }
-    set({ project: next });
+    // The await gives setProject/reloadProject a chance to swap the project.
+    // Adopting the stamped copy unconditionally would clobber the new project;
+    // only swap when the identity we just saved is still the open one.
+    if (get().project === p) {
+      set({ project: next, persistError: null });
+    } else {
+      set({ persistError: null });
+    }
   },
   persistError: null,
   setPersistError: (m) => set({ persistError: m }),
 
   view: loadView(),
   setView: (v) => {
-    localStorage.setItem(LS_VIEW, v);
+    lsSet(LS_VIEW, v);
     set({ view: v });
   },
 
@@ -187,13 +234,13 @@ export const useStore = create<AppState>((set, get) => ({
 
   aiConfig: loadAiConfig(),
   setAiConfig: (c) => {
-    localStorage.setItem(LS_AI, JSON.stringify(c));
+    lsSet(LS_AI, JSON.stringify(c));
     set({ aiConfig: c });
   },
 
   theme: loadTheme(),
   setTheme: (next, persist = true) => {
-    if (persist) localStorage.setItem(LS_THEME, next);
+    if (persist) lsSet(LS_THEME, next);
     document.documentElement.dataset.theme = next;
     set({ theme: next });
   },

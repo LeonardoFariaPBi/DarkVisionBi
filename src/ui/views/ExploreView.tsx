@@ -96,6 +96,9 @@ export default function ExploreView() {
     setResult(null);
     setSqlText(null);
     setError(null);
+    // The invalidated query never reaches its finally-clear (seq mismatch),
+    // so clear the spinner here or the button stays disabled forever.
+    setLoading(false);
   };
 
   const addCondition = () => {

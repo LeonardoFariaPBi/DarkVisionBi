@@ -365,10 +365,46 @@ describe('ajustes de exibicao (ChartDisplayOptions)', () => {
     expect((opt.legend as { show?: boolean }).show).toBe(false);
   });
 
-  it('legenda embaixo desce para fora do grafico (grid.bottom maior)', () => {
-    const opt = buildOption(makeResult(cols, rows(3)), 'bar', undefined, undefined, { legendPos: 'bottom' })!;
+  it('legenda embaixo com 1 linha mantem a reserva base (60px)', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'bar', undefined, undefined, { legendPos: 'bottom' }, 1200)!;
     expect((opt.legend as { bottom?: number }).bottom).toBe(4);
-    expect((opt.grid as { bottom: number }).bottom).toBeGreaterThanOrEqual(80);
+    // 1 linha: max(60 base, 4+24+12=40) = 60
+    expect((opt.grid as { bottom: number }).bottom).toBe(60);
+  });
+
+  it('legenda embaixo reserva espaco pelas linhas quebradas (3 linhas = 88px)', () => {
+    // 3 medidas longas em largura curta (120px): 1 item por linha => 3 linhas.
+    const cols4 = [
+      { name: 'cat', type: 'VARCHAR' as ColumnType },
+      { name: 'medidaalpha', type: 'DOUBLE' as ColumnType },
+      { name: 'medidabeta', type: 'DOUBLE' as ColumnType },
+      { name: 'medidagamma', type: 'DOUBLE' as ColumnType },
+    ];
+    const rows4 = Array.from({ length: 3 }, (_, i) => [`c${i}`, i, i, i]);
+    const opt = buildOption(makeResult(cols4, rows4), 'line', undefined, undefined, { legendPos: 'bottom' }, 120)!;
+    expect((opt.legend as { bottom?: number }).bottom).toBe(4);
+    // 4 (ancora) + 3×24 (linhas) + 12 (margem) = 88
+    expect((opt.grid as { bottom: number }).bottom).toBe(88);
+  });
+
+  it('legenda no topo com multiplas linhas afasta o plot (44 -> 88)', () => {
+    const cols4 = [
+      { name: 'cat', type: 'VARCHAR' as ColumnType },
+      { name: 'medidaalpha', type: 'DOUBLE' as ColumnType },
+      { name: 'medidabeta', type: 'DOUBLE' as ColumnType },
+      { name: 'medidagamma', type: 'DOUBLE' as ColumnType },
+    ];
+    const rows4 = Array.from({ length: 3 }, (_, i) => [`c${i}`, i, i, i]);
+    const opt = buildOption(makeResult(cols4, rows4), 'line', undefined, undefined, { legendPos: 'top' }, 120)!;
+    expect((opt.grid as { top: number }).top).toBe(88);
+  });
+
+  it('legenda embaixo + zoom sobe a legenda acima do slider', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'bar', undefined, undefined, { legendPos: 'bottom', dataZoom: true })!;
+    // O slider ocupa a faixa inferior 10-30px; a legenda ancorada em bottom:4
+    // ficaria dentro dele — sobe para 36px (30 + 6 de margem).
+    expect((opt.legend as { bottom?: number }).bottom).toBe(36);
+    expect((opt.grid as { bottom: number }).bottom).toBeGreaterThanOrEqual(95);
   });
 
   it('legenda lateral vira vertical e abre margem no grid', () => {
@@ -382,6 +418,33 @@ describe('ajustes de exibicao (ChartDisplayOptions)', () => {
   it('legendScroll torna a legenda rolavel (linha unica com setas)', () => {
     const opt = buildOption(makeResult(cols, rows(3)), 'bar', undefined, undefined, { legendScroll: true })!;
     expect((opt.legend as { type?: string }).type).toBe('scroll');
+  });
+
+  it('pizza com legenda quebrada (3+ linhas) troca para rolagem automatica', () => {
+    // 6 fatias com nomes longos em largura curta: 1 item por linha => 6 linhas.
+    // Pizza nao tem grid: sem a rolagem a legenda quebrada cobriria a rosca.
+    const pieCols = [
+      { name: 'fatia', type: 'VARCHAR' as ColumnType },
+      { name: 'val', type: 'DOUBLE' as ColumnType },
+    ];
+    const pieRows = Array.from({ length: 6 }, (_, i) => [`fatia muito longa numero ${i}`, i]);
+    const opt = buildOption(makeResult(pieCols, pieRows), 'pie', undefined, undefined, { legendPos: 'top' }, 120)!;
+    expect((opt.legend as { type?: string }).type).toBe('scroll');
+  });
+
+  it('pizza sem opts com legenda quebrada tambem rola (automatico)', () => {
+    const pieCols = [
+      { name: 'fatia', type: 'VARCHAR' as ColumnType },
+      { name: 'val', type: 'DOUBLE' as ColumnType },
+    ];
+    const pieRows = Array.from({ length: 6 }, (_, i) => [`fatia muito longa numero ${i}`, i]);
+    const opt = buildOption(makeResult(pieCols, pieRows), 'pie', undefined, undefined, undefined, 120)!;
+    expect((opt.legend as { type?: string }).type).toBe('scroll');
+  });
+
+  it('pizza com legenda curta mantem legenda simples', () => {
+    const opt = buildOption(makeResult(cols, rows(3)), 'pie', undefined, undefined, { legendPos: 'top' }, 1200)!;
+    expect((opt.legend as { type?: string }).type).toBe('plain');
   });
 
   it('dataZoom adiciona slider + zoom interno e abre margem inferior', () => {

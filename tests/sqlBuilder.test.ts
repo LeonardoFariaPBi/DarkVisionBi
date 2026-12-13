@@ -206,6 +206,51 @@ describe('sqlBuilder', () => {
     );
     expect(q.sql).toContain(`"Dim_Cliente"."Estado" IN ('SP', 'RJ')`);
   });
+
+  it('agrupamento semanal usa a semana ISO (%G-%V)', () => {
+    const q = buildFlatQuery(
+      spec({
+        rows: [{ kind: 'time', time: { table: 'Dim_Calendario', column: 'Data', unit: 'week' } }],
+        values: [{ id: 'm1', field: { table: 'Fato_Vendas', column: 'Valor_Venda' }, agg: 'SUM' }],
+      }),
+      model,
+    );
+    // %W mislabels ISO week boundaries (2024-12-30 vira "2024-53"); %G-%V
+    // keeps the ISO year, igual ao isoWeek() do calendario.
+    expect(q.sql).toContain(`strftime("Dim_Calendario"."Data", '%G-%V')`);
+    expect(q.sql).not.toContain('%W');
+  });
+
+  it('BETWEEN com exatamente 2 valores monta o range', () => {
+    const q = buildFlatQuery(
+      spec({
+        rows: [{ kind: 'field', field: { table: 'Dim_Produto', column: 'Categoria' } }],
+        values: [{ id: 'm1', field: { table: 'Fato_Vendas', column: 'Valor_Venda' }, agg: 'SUM' }],
+        filters: [{ id: 'f1', field: { table: 'Fato_Vendas', column: 'Valor_Venda' }, op: 'BETWEEN', values: [100, 200] }],
+      }),
+      model,
+    );
+    expect(q.sql).toContain(`"Fato_Vendas"."Valor_Venda" BETWEEN 100 AND 200`);
+  });
+
+  it('BETWEEN rejeita 1 ou 3 valores (sem truncar silenciosamente)', () => {
+    const base = {
+      rows: [{ kind: 'field', field: { table: 'Dim_Produto', column: 'Categoria' } }],
+      values: [{ id: 'm1', field: { table: 'Fato_Vendas', column: 'Valor_Venda' }, agg: 'SUM' }],
+    };
+    expect(() =>
+      buildFlatQuery(
+        spec({ ...base, filters: [{ id: 'f1', field: { table: 'Fato_Vendas', column: 'Valor_Venda' }, op: 'BETWEEN', values: [100] }] }),
+        model,
+      ),
+    ).toThrow(QueryError);
+    expect(() =>
+      buildFlatQuery(
+        spec({ ...base, filters: [{ id: 'f1', field: { table: 'Fato_Vendas', column: 'Valor_Venda' }, op: 'BETWEEN', values: [100, 200, 300] }] }),
+        model,
+      ),
+    ).toThrow(QueryError);
+  });
 });
 
 describe('buildIndicatorSql', () => {

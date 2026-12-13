@@ -34,6 +34,17 @@ export default function ExportsView() {
     }
   };
 
+  // exportResult is synchronous but can throw (XLSX write on huge results,
+  // Blob/URL failures); an uncaught click error gives no feedback at all.
+  const exportLast = (format: ExportFormat) => {
+    if (!lastResult) return;
+    try {
+      exportResult(lastResult, format, 'resultado');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <div>
       <h1>Exportações</h1>
@@ -71,9 +82,9 @@ export default function ExportsView() {
             <span className="muted" style={{ fontSize: 13 }}>
               {lastResult.rowCount} linha(s), {lastResult.columns.length} coluna(s)
             </span>
-            <button className="btn" onClick={() => exportResult(lastResult, 'csv', 'resultado')}>CSV</button>
-            <button className="btn" onClick={() => exportResult(lastResult, 'xlsx', 'resultado')}>XLSX</button>
-            <button className="btn" onClick={() => exportResult(lastResult, 'json', 'resultado')}>JSON</button>
+            <button className="btn" onClick={() => exportLast('csv')}>CSV</button>
+            <button className="btn" onClick={() => exportLast('xlsx')}>XLSX</button>
+            <button className="btn" onClick={() => exportLast('json')}>JSON</button>
           </div>
         ) : (
           <p className="muted">Nenhum resultado ainda. Execute uma analise no Construtor.</p>

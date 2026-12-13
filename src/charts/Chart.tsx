@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import { QueryResult } from '../core/types';
 import { buildOption, ChartType, ChartDisplayOptions } from './options';
@@ -22,14 +22,23 @@ export default function Chart({ result, type, legendCol, valueStart, display, he
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const theme = useStore((s) => s.theme);
+  // Measured container width: the legend wraps into rows at this width and the
+  // grid margin must reserve exactly that many rows (see legendLineCount), so
+  // a crowded legend never covers the plot.
+  const [boxWidth, setBoxWidth] = useState(0);
 
   useEffect(() => {
     if (!ref.current) return;
     const chart = echarts.init(ref.current);
     chartRef.current = chart;
     // ResizeObserver covers window resizes and container changes (e.g. a
-    // report item switching width), which a window listener misses.
-    const observer = new ResizeObserver(() => chart.resize());
+    // report item switching width), which a window listener misses. The width
+    // also feeds the legend row reserve, so option margins stay in sync.
+    const observer = new ResizeObserver(() => {
+      chart.resize();
+      const w = ref.current?.clientWidth ?? 0;
+      setBoxWidth((prev) => (prev === w ? prev : w));
+    });
     observer.observe(ref.current);
     return () => {
       observer.disconnect();
@@ -41,13 +50,13 @@ export default function Chart({ result, type, legendCol, valueStart, display, he
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    const option = buildOption(result, type, legendCol, valueStart, display);
+    const option = buildOption(result, type, legendCol, valueStart, display, boxWidth);
     if (option) {
       chart.setOption(option, true);
     } else {
       chart.clear();
     }
-  }, [result, type, legendCol, valueStart, display, theme]);
+  }, [result, type, legendCol, valueStart, display, theme, boxWidth]);
 
   // Container div always mounted: the init effect has [] deps, so an early
   // return without the div would leave the chart uninitialized forever when

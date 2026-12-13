@@ -86,7 +86,9 @@ export function generateCalendar(startISO: string, endISO: string, opts: Calenda
     if (fiscalStart) {
       const offset = (mes - fiscalStart + 12) % 12;
       row.mesFiscal = offset + 1;
-      row.anoFiscal = offset + 1 > mes ? ano + 1 : ano;
+      // Fiscal year is named by its start year: months before the start
+      // month belong to the previous calendar year's fiscal year.
+      row.anoFiscal = mes >= fiscalStart ? ano : ano - 1;
     }
     rows.push(row);
     cur.setDate(cur.getDate() + 1);

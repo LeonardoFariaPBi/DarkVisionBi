@@ -103,21 +103,30 @@ export async function removeTable(project: ProjectRecord, tableId: string): Prom
   });
 }
 
-/** Rebuilds all DuckDB tables from stored blobs. Returns warnings for missing blobs. */
+/** Rebuilds all DuckDB tables from stored blobs. Returns warnings for missing
+ * or corrupt blobs. */
 export async function rebuildProject(project: ProjectRecord): Promise<string[]> {
-  // Tables are independent; load them in parallel. Warnings stay in table order.
+  // Tables are independent; load them in parallel. Warnings stay in table
+  // order. A single corrupt table must not abort the whole boot: catch per
+  // table and report it as a warning instead.
   const results = await Promise.all(
     project.model.tables.map(async (table) => {
-      const blob = await getTableBlob(project.id, table.id);
-      if (!blob) return { table, count: null };
-      await engine.createTable(table.id, table.columns);
-      const count = await engine.loadTableFromIPC(table.id, table.columns, blob);
-      return { table, count };
+      try {
+        const blob = await getTableBlob(project.id, table.id);
+        if (!blob) return { table, count: null, error: null };
+        await engine.createTable(table.id, table.columns);
+        const count = await engine.loadTableFromIPC(table.id, table.columns, blob);
+        return { table, count, error: null };
+      } catch (e) {
+        return { table, count: null, error: e instanceof Error ? e.message : String(e) };
+      }
     }),
   );
   const warnings: string[] = [];
-  for (const { table, count } of results) {
-    if (count === null) {
+  for (const { table, count, error } of results) {
+    if (error) {
+      warnings.push(`Falha ao carregar "${table.name}": ${error}`);
+    } else if (count === null) {
       warnings.push(`Dados de "${table.name}" nao encontrados no armazenamento.`);
     } else {
       table.rowCount = count;
@@ -195,7 +204,8 @@ export async function importDvb(file: File): Promise<ProjectRecord> {
   }
   const model = (proj as Record<string, unknown>).model;
   if (typeof model !== 'object' || model === null ||
-      !Array.isArray((model as Record<string, unknown>).tables)) {
+      !Array.isArray((model as Record<string, unknown>).tables) ||
+      !Array.isArray((model as Record<string, unknown>).relations)) {
     throw new Error('Arquivo .dvb com modelo de dados invalido');
   }
   const tablesRaw = dvb.tables;
@@ -212,6 +222,7 @@ export async function importDvb(file: File): Promise<ProjectRecord> {
   // New id to avoid collision with existing project.
   const project: ProjectRecord = {
     ...(proj as ProjectRecord),
+    dashboards: (proj as ProjectRecord).dashboards ?? [],
     indicators: (proj as ProjectRecord).indicators ?? [],
     measures: (proj as ProjectRecord).measures ?? [],
     reports: (proj as ProjectRecord).reports ?? [],

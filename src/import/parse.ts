@@ -29,6 +29,10 @@ interface PendingImport {
 /** A stuck worker blocks every queued file; give up and restart it after this long. */
 const PARSE_TIMEOUT_MS = 120_000;
 
+/** Hard cap on file size: arrayBuffer() loads the whole file into RAM, and a
+ * multi-GB file would crash the tab before the worker ever starts. */
+export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
+
 let worker: Worker | null = null;
 const pending = new Map<string, PendingImport>();
 
@@ -142,6 +146,13 @@ export function gridsToTables(grids: GridResult[], fileName?: string): ParsedTab
 
 /** Parses a file (xlsx/xls/csv/tsv/txt) and returns typed tables. */
 export function parseFile(file: File): Promise<ParsedTable[]> {
+  if (file.size > MAX_IMPORT_BYTES) {
+    return Promise.reject(
+      new Error(
+        `Arquivo "${file.name}" excede o limite de ${MAX_IMPORT_BYTES / (1024 * 1024)} MB para importacao.`,
+      ),
+    );
+  }
   return new Promise((resolve, reject) => {
     const id = uuid();
     const timer = setTimeout(() => {

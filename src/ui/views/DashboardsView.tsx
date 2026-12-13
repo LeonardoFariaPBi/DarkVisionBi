@@ -8,6 +8,7 @@ import { uuid } from '../../core/uuid';
 import { WidgetBody } from '../components/WidgetRenderer';
 import { ChartDisplayOptions } from '../../charts/options';
 import { WidgetRecord } from '../../storage/db';
+import { copyChartWidget } from '../builderWidgets';
 import {
   WIDTH_OPTIONS, clampX,
   DASH_ROW_HEIGHT, DASH_GRID_MARGIN_X, DASH_GRID_MARGIN_Y,
@@ -16,10 +17,6 @@ import {
 } from '../widgetSize';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
-
-// Height reserved for the ChartAdjust panel above the chart canvas while it
-// is open (panel + margin); overflow hidden absorbs the slack.
-const ADJUST_PANEL_PX = 62;
 
 export default function DashboardsView() {
   const project = useStore((s) => s.project);
@@ -32,7 +29,14 @@ export default function DashboardsView() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [indicatorForWidget, setIndicatorForWidget] = useState('');
+  // Chart widget chosen from the builder gallery to copy into this dashboard.
+  const [chartForWidget, setChartForWidget] = useState('');
   const [adjustId, setAdjustId] = useState<string | null>(null);
+  // Widget under the pointer (drag/resize start): raised above siblings so it
+  // stays on top. RGL only assigns z-index during its own drag/resize, which is
+  // disabled here, so without this DOM order decides stacking and a card
+  // dragged on top of another leaves the one underneath unreachable.
+  const [frontId, setFrontId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!project) return null;
@@ -161,6 +165,7 @@ export default function DashboardsView() {
    * as the dw delta (1px each). Live in-memory preview while dragging;
    * persisted when the pointer is released. */
   const resizeWidget = (widgetId: string, e: ReactPointerEvent) => {
+    setFrontId(widgetId);
     e.preventDefault();
     e.stopPropagation();
     if (!dashboard) return;
@@ -193,10 +198,14 @@ export default function DashboardsView() {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       void persistProject();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    // A cancelled pointer (system gesture, lost touch) would otherwise leave
+    // onMove bound: the card keeps resizing with every later mouse move.
+    window.addEventListener('pointercancel', onUp);
   };
 
   const addIndicatorWidget = async () => {
@@ -231,6 +240,32 @@ export default function DashboardsView() {
     setError(null);
   };
 
+  // Chart widgets across all dashboards — the builder's gallery. Pick one to
+  // copy it into the active dashboard (new id, clean grid slot, same data).
+  const chartChoices = project.dashboards.flatMap((d) =>
+    d.widgets.filter((w) => w.kind === 'chart').map((w) => ({ widget: w, dash: d })));
+
+  const addChartWidget = async () => {
+    if (!dashboard) return;
+    const entry = chartChoices.find((c) => c.widget.id === chartForWidget);
+    if (!entry) {
+      setError('Escolha um grafico do construtor.');
+      return;
+    }
+    const i = dashboard.widgets.length;
+    const { w: cols, h } = dashDefaultSize('chart');
+    const copy = copyChartWidget(entry.widget, (i % 2) * 6, Math.floor(i / 2) * h, cols, h);
+    setProject({
+      ...project,
+      dashboards: dashboards.map((d) => (d.id === dashboard.id
+        ? { ...d, widgets: [...d.widgets, copy] }
+        : d)),
+    });
+    await persistProject();
+    setChartForWidget('');
+    setError(null);
+  };
+
   const onLayoutChanged = (layout: { i: string; x: number; y: number; w: number; h: number }[]) => {
     if (!dashboard) return;
     // In-memory only. Persisting here would save transient clamped layouts
@@ -256,6 +291,9 @@ export default function DashboardsView() {
     const target = e.target as HTMLElement;
     if (target.closest('button, select, input, label, .widget-resize-handle')) return;
     e.preventDefault();
+    // Raise on pointerdown (even without movement) so a card clicked in its
+    // exposed area comes to the front and becomes fully draggable again.
+    setFrontId(widgetId);
     const widget = dashboard.widgets.find((x) => x.id === widgetId);
     const cardEl = e.currentTarget as HTMLElement;
     if (!widget || !(cardEl instanceof HTMLElement)) return;
@@ -291,10 +329,14 @@ export default function DashboardsView() {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       if (moved) void persistProject();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    // A cancelled pointer (system gesture, lost touch) would otherwise leave
+    // onMove bound: the card keeps moving with every later mouse move.
+    window.addEventListener('pointercancel', onUp);
   };
 
   return (
@@ -392,6 +434,35 @@ export default function DashboardsView() {
           </div>
 
           <div className="panel">
+            <h2>Adicionar grafico do construtor</h2>
+            <div className="row">
+              <select
+                aria-label="Grafico do construtor"
+                value={chartForWidget}
+                onChange={(e) => setChartForWidget(e.target.value)}
+              >
+                <option value="">Grafico…</option>
+                {chartChoices.map(({ widget, dash }) => (
+                  <option key={widget.id} value={widget.id}>{widget.title} ({dash.name})</option>
+                ))}
+              </select>
+              <button
+                className="btn secondary"
+                onClick={addChartWidget}
+                disabled={!chartForWidget}
+              >
+                Adicionar
+              </button>
+              {chartChoices.length === 0 && (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  Nenhum grafico salvo ainda. Monte uma analise no Construtor e use
+                  "Salvar no dashboard".
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="panel">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 style={{ margin: 0 }}>{dashboard.name}</h2>
               <button
@@ -436,7 +507,10 @@ export default function DashboardsView() {
                 {dashboard.widgets.map((w) => (
                   <div
                     key={w.id}
-                    className="dashboard-item"
+                    // widget-front rides the grid item: RGL merges the child's
+                    // className onto .react-grid-item, so the CSS z-index rule
+                    // raises this item above its siblings while it is active.
+                    className={"dashboard-item" + (frontId === w.id ? " widget-front" : "")}
                     data-grid={{ x: w.x, y: w.y, w: w.w, h: w.h, i: w.id }}
                   >
                     {/* The visual card sits inside the grid item: react-grid-layout
@@ -486,17 +560,31 @@ export default function DashboardsView() {
                             onResize={(patch) => updateWidgetSize(w.id, patch)}
                           />
                         )}
-                        <WidgetBody
-                          widget={w}
-                          model={project.model}
-                          indicators={project.indicators}
-                          measures={project.measures}
-                          chartHeight={
-                            w.kind === 'chart'
-                              ? Math.max(120, dashChartPixelHeight(w.h) - (adjustId === w.id ? ADJUST_PANEL_PX : 0))
-                              : undefined
-                          }
-                        />
+                        {w.kind === 'chart' ? (
+                          // The chart fills the body's remaining space via flex
+                          // (height:'100%' inside flex:1), so the canvas can
+                          // never overflow the card — which clips (overflow:
+                          // hidden) and used to cut the canvas bottom, hiding
+                          // a bottom legend. The old px formula subtracted a
+                          // fixed ADJUST_PANEL_PX that underestimates the real
+                          // panel, pushing the canvas past the card edge.
+                          <div className="widget-chart-fill">
+                            <WidgetBody
+                              widget={w}
+                              model={project.model}
+                              indicators={project.indicators}
+                              measures={project.measures}
+                              chartHeight="100%"
+                            />
+                          </div>
+                        ) : (
+                          <WidgetBody
+                            widget={w}
+                            model={project.model}
+                            indicators={project.indicators}
+                            measures={project.measures}
+                          />
+                        )}
                       </div>
                       {/* Custom SE resize handle: 1px steps in both directions. */}
                       <div

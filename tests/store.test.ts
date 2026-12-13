@@ -95,6 +95,26 @@ describe('persistProject', () => {
     await useStore.getState().persistProject();
     expect(dbMocks.saveProject).not.toHaveBeenCalled();
   });
+
+  it('does not clobber a project swapped during the save await', async () => {
+    const useStore = await freshStore();
+    const old = projectFixture({ id: 'old' });
+    useStore.getState().setProject(old);
+    let releaseSave: (() => void) | undefined;
+    dbMocks.saveProject.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { releaseSave = resolve; }),
+    );
+    const persisting = useStore.getState().persistProject();
+    // User switches project while the save is in flight.
+    const next = projectFixture({ id: 'new' });
+    useStore.getState().setProject(next);
+    releaseSave?.();
+    await persisting;
+    // The new project survives; the old one was still saved with its edits.
+    expect(useStore.getState().project).toBe(next);
+    expect(dbMocks.saveProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'old' }));
+    expect(useStore.getState().persistError).toBe(null);
+  });
 });
 
 describe('reloadProject', () => {
@@ -131,5 +151,48 @@ describe('initEngine', () => {
     await useStore.getState().initEngine();
     expect(useStore.getState().engineStatus).toBe('ready');
     expect(useStore.getState().engineProgress).toBe(100);
+  });
+});
+
+describe('localStorage resilience', () => {
+  it('boots and keeps working when localStorage throws (private mode)', async () => {
+    vi.resetModules();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+      removeItem: () => { throw new Error('blocked'); },
+    };
+    const mod = await import('../src/state/store');
+    const useStore = mod.useStore;
+    expect(useStore.getState().view).toBe('projects');
+    expect(useStore.getState().theme).toBe('light');
+    // setProject persists the last-project key; a blocked store must not throw.
+    useStore.getState().setProject(projectFixture());
+    expect(useStore.getState().project?.id).toBe('p1');
+    useStore.getState().setView('sources');
+    expect(useStore.getState().view).toBe('sources');
+    await useStore.getState().reloadProject();
+    expect(useStore.getState().project?.id).toBe('p1');
+  });
+
+  it('heals an AI config with non-string apiKey/model instead of TypeErrors', async () => {
+    vi.resetModules();
+    const ls = makeLocalStorage();
+    ls.setItem('dvb:aiConfig', JSON.stringify({ baseUrl: 'http://localhost:11434/v1', apiKey: 123, model: null }));
+    (globalThis as { localStorage?: unknown }).localStorage = ls;
+    const mod = await import('../src/state/store');
+    const cfg = mod.useStore.getState().aiConfig;
+    expect(cfg.baseUrl).toBe('http://localhost:11434/v1');
+    expect(cfg.apiKey).toBe('');
+    expect(cfg.model).toBe('');
+  });
+
+  it('falls back to defaults on corrupted AI config JSON', async () => {
+    vi.resetModules();
+    const ls = makeLocalStorage();
+    ls.setItem('dvb:aiConfig', '{invalido');
+    (globalThis as { localStorage?: unknown }).localStorage = ls;
+    const mod = await import('../src/state/store');
+    expect(mod.useStore.getState().aiConfig).toEqual({ baseUrl: '', apiKey: '', model: '' });
   });
 });

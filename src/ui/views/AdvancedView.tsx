@@ -11,6 +11,11 @@ import { engine } from '../../engine/client';
 import { CustomMeasureRecord } from '../../storage/db';
 import DataTable from '../components/DataTable';
 import { DataModel, QueryResult } from '../../core/types';
+import {
+  PREVIEW_ROW_LIMIT,
+  previewSql,
+  toggleBaseSelection,
+} from '../basePreview';
 
 const EMPTY_MODEL: DataModel = { tables: [], relations: [] };
 
@@ -43,6 +48,13 @@ export default function AdvancedView() {
   const [testResult, setTestResult] = useState<QueryResult | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+
+  // Bases panel: selected table ids (no cap) + per-table preview state.
+  // Selection changes fetch a preview.
+  const [selectedBases, setSelectedBases] = useState<string[]>([]);
+  const [basePreviews, setBasePreviews] = useState<Record<string, QueryResult | null>>({});
+  const [baseErrors, setBaseErrors] = useState<Record<string, string>>({});
+  const [baseLoading, setBaseLoading] = useState<Record<string, boolean>>({});
 
   // All hooks run unconditionally: the null guard sits after every hook so the
   // hook count stays stable when project flips null <-> non-null while mounted.
@@ -159,6 +171,41 @@ export default function AdvancedView() {
     await persistProject();
   };
 
+  // ---- bases panel --------------------------------------------------------
+
+  const baseById = (id: string) => project.model.tables.find((t) => t.id === id);
+  const baseLabel = (id: string) => baseById(id)?.name ?? id;
+
+  /** Fetch one base's preview (capped rows). Failures land per-table so one
+   * broken base never blocks the others. */
+  const loadBase = async (tableId: string) => {
+    setBaseLoading((m) => ({ ...m, [tableId]: true }));
+    setBaseErrors((m) => ({ ...m, [tableId]: '' }));
+    try {
+      const res = await engine.query(previewSql(tableId));
+      if (!alive.current) return;
+      setBasePreviews((m) => ({ ...m, [tableId]: res }));
+    } catch (e) {
+      if (!alive.current) return;
+      setBaseErrors((m) => ({ ...m, [tableId]: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      if (alive.current) setBaseLoading((m) => ({ ...m, [tableId]: false }));
+    }
+  };
+
+  const toggleBase = (tableId: string) => {
+    const next = toggleBaseSelection(selectedBases, tableId);
+    if (selectedBases.includes(tableId)) {
+      // Deselect: drop the cached preview too.
+      setSelectedBases(next);
+      setBasePreviews((m) => { const copy = { ...m }; delete copy[tableId]; return copy; });
+      setBaseErrors((m) => { const copy = { ...m }; delete copy[tableId]; return copy; });
+      return;
+    }
+    setSelectedBases(next);
+    void loadBase(tableId);
+  };
+
   return (
     <div>
       <h1>Análises avançadas</h1>
@@ -170,6 +217,99 @@ export default function AdvancedView() {
 
       {compileError && <div className="error-box" role="alert">{compileError}</div>}
       {testError && <div className="error-box" role="alert">{testError}</div>}
+
+      <div className="panel">
+        <h2>Bases de dados</h2>
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          Selecione as bases para ver uma previa de {PREVIEW_ROW_LIMIT} linhas de cada
+          uma. Use esta area para conhecer as tabelas e as relacoes antes de
+          montar a medida.
+        </p>
+        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
+          {project.model.tables.map((t) => {
+            const checked = selectedBases.includes(t.id);
+            return (
+              <label
+                key={t.id}
+                className="row"
+                style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', gap: 8, cursor: 'pointer' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleBase(t.id)}
+                  aria-label={`Selecionar base ${t.name}`}
+                />
+                <span style={{ fontSize: 13 }}>{t.name}</span>
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {t.rowCount} linhas · {t.columns.length} colunas
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
+          {selectedBases.length === 0
+            ? 'Nenhuma base selecionada.'
+            : `${selectedBases.length} base(s) selecionada(s).`}
+        </p>
+      </div>
+
+      {selectedBases.map((id) => {
+        const t = baseById(id);
+        // Base removed from the model meanwhile: skip silently.
+        if (!t) return null;
+        return (
+          <div className="panel" key={id}>
+            <h2>{t.name}</h2>
+            <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+              Previa de {PREVIEW_ROW_LIMIT} linhas · {t.rowCount} linhas no total ·{' '}
+              {t.columns.length} colunas
+            </p>
+            {baseErrors[id] ? (
+              <div className="error-box">{baseErrors[id]}</div>
+            ) : (
+              <DataTable
+                result={basePreviews[id] ?? null}
+                loading={!!baseLoading[id]}
+                pageSize={PREVIEW_ROW_LIMIT}
+              />
+            )}
+          </div>
+        );
+      })}
+
+      <div className="panel">
+        <h2>Relacoes entre as bases</h2>
+        {project.model.relations.length === 0 ? (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Nenhuma relacao declarada entre as bases. Relacoes sao criadas na secao Modelo.
+          </p>
+        ) : (
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>De</th>
+                <th>Para</th>
+                <th title="Lida do lado 'De' para o lado 'Para'">Cardinalidade</th>
+                <th>Direcao do filtro</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {project.model.relations.map((r) => (
+                <tr key={r.id}>
+                  <td>{baseLabel(r.fromTable)}.{r.fromColumn}</td>
+                  <td>{baseLabel(r.toTable)}.{r.toColumn}</td>
+                  <td>{r.cardinality}</td>
+                  <td>{r.direction === 'both' ? 'dupla' : 'simples'}</td>
+                  <td>{r.active ? 'ativa' : 'inativa'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
       <div className="panel">
         <h2>Nova medida</h2>

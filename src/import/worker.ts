@@ -2,6 +2,7 @@
 // XLSX via SheetJS, CSV via PapaParse. Inference happens on the main thread.
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
+import { decodeCsvBytes } from './decode';
 
 export interface WorkerRequest {
   id: string;
@@ -29,7 +30,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     const ext = (name.split('.').pop() ?? '').toLowerCase();
     const grids: GridResult[] = [];
     if (ext === 'csv' || ext === 'txt' || ext === 'tsv') {
-      const text = new TextDecoder().decode(buffer);
+      const text = decodeCsvBytes(buffer);
       const delimiter = ext === 'tsv' ? '\t' : '';
       const res = Papa.parse<string[]>(text, {
         skipEmptyLines: 'greedy',

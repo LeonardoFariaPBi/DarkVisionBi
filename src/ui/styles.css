@@ -542,6 +542,30 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
   height: 100%;
   position: relative;
 }
+
+/* Stacking and hit-testing for the custom drag/resize (both grids run
+ * isDraggable/isResizable=false, so RGL never manages either):
+ * - widget-front (set on pointerdown, rides the grid item via RGL's className
+ *   merge) raises the active card above its siblings. RGL's own z-indexes only
+ *   apply during its drag/resize (max 3) and the corner/handles use 2, so 10
+ *   wins; print flattens items to static flow, where z-index is moot.
+ * - The grid item is a plain container: its cell box can sit empty (the card
+ *   is translated by dx/dy) or stick out past it, and hit-testing ignores
+ *   transparency — an empty cell of one item would swallow clicks meant for a
+ *   card underneath. Cards re-enable pointer events; every interactive control
+ *   lives inside the card. */
+.dashboard-grid .react-grid-item.widget-front,
+.report-grid .react-grid-item.widget-front {
+  z-index: 10;
+}
+.dashboard-grid .react-grid-item,
+.report-grid .react-grid-item {
+  pointer-events: none;
+}
+.dashboard-grid .widget-card,
+.report-grid .report-card {
+  pointer-events: auto;
+}
 .widget-card {
   background: var(--panel);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -575,7 +599,12 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
   align-items: center;
   gap: 8px;
 }
-.widget-card .widget-body { flex: 1; min-height: 0; padding: 6px 10px; }
+/* Column flex: the chart wrapper (.widget-chart-fill) takes the body's
+ * remaining space, so the canvas always fits the card. The card clips
+ * overflow — a too-tall canvas gets its bottom edge cut, which is exactly
+ * where a bottom legend lives. */
+.widget-card .widget-body { flex: 1; min-height: 0; padding: 6px 10px; display: flex; flex-direction: column; }
+.widget-chart-fill { flex: 1; min-height: 0; }
 /* Controles flutuantes no canto superior direito do card (Ajustar + remover ×).
  * Substituem a faixa de titulo externa, que era onde ficava o "Remover". */
 .widget-corner {

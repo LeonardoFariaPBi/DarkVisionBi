@@ -3,7 +3,7 @@
 // "Maximum call stack size exceeded", breaking every spreadsheet above ~100k
 // rows. Pure module — runs in node.
 import { describe, expect, it } from 'vitest';
-import { gridsToTables } from '../src/import/parse';
+import { gridsToTables, MAX_IMPORT_BYTES, parseFile } from '../src/import/parse';
 import type { GridResult } from '../src/import/worker';
 
 describe('gridsToTables', () => {
@@ -35,5 +35,13 @@ describe('gridsToTables', () => {
     expect(tables[0].rows).toHaveLength(2);
     expect(tables[0].rows[0]).toEqual([1, null, null]);
     expect(tables[0].rows[1]).toEqual([2, 3, null]);
+  });
+});
+
+describe('parseFile size cap', () => {
+  it('rejects oversized files before reading them', async () => {
+    // Stub with no arrayBuffer: the cap must reject before any read happens.
+    const huge = { size: MAX_IMPORT_BYTES + 1, name: 'enorme.csv' } as unknown as File;
+    await expect(parseFile(huge)).rejects.toThrow(/excede o limite/);
   });
 });

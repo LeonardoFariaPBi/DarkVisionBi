@@ -99,7 +99,10 @@ function timeGroupSql(col: string, unit: string): string {
     case 'month':
       return `strftime(${col}, '%Y-%m')`;
     case 'week':
-      return `strftime(${col}, '%Y-%W')`;
+      // ISO week: %G-%V keeps the ISO year, so 2024-12-30 groups as 2025-01
+      // instead of the mislabeled 2024-53 that %W produces (and that
+      // calendar.ts's isoWeek() already reports).
+      return `strftime(${col}, '%G-%V')`;
     case 'day':
       return `CAST(${col} AS DATE)`;
     case 'hour':
@@ -205,7 +208,10 @@ function filterSql(model: DataModel, f: FilterSpec): string {
       return `${col} ${f.op === 'IN' ? 'IN' : 'NOT IN'} (${list})`;
     }
     case 'BETWEEN': {
-      if (f.values.length < 2) throw new QueryError('Filtro BETWEEN requer 2 valores');
+      // Exactly 2: a 3rd value would be silently dropped (wrong range), and
+      // 0-1 values cannot form a range. UI parsers slice to 2, but AI specs
+      // arrive unsliced, so the guard must be strict here.
+      if (f.values.length !== 2) throw new QueryError('Filtro BETWEEN requer exatamente 2 valores');
       return `${col} BETWEEN ${literal(f.values[0], type)} AND ${literal(f.values[1], type)}`;
     }
     case 'LIKE': {

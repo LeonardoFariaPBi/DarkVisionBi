@@ -21,6 +21,21 @@ describe('infer', () => {
     expect(inferColumnType(['9007199254740993'])).toBe('BIGINT');
   });
 
+  it('infers BIGINT beyond the 32-bit INTEGER range', () => {
+    expect(inferColumnType(['2147483648'])).toBe('BIGINT');
+    expect(inferColumnType(['-2147483649'])).toBe('BIGINT');
+    expect(inferColumnType([2147483648])).toBe('BIGINT');
+    expect(inferColumnType(['2147483647'])).toBe('INTEGER');
+    expect(inferColumnType(['-2147483648'])).toBe('INTEGER');
+  });
+
+  it('keeps BIGINT exact as a string through coercion', () => {
+    expect(coerceValue('9007199254740993', 'BIGINT')).toBe('9007199254740993');
+    expect(coerceValue(1e21, 'BIGINT')).toBe('1000000000000000000000');
+    expect(coerceValue('abc', 'BIGINT')).toBeNull();
+    expect(coerceValue('', 'BIGINT')).toBeNull();
+  });
+
   it('infers BOOLEAN', () => {
     expect(inferColumnType(['true', 'false', true])).toBe('BOOLEAN');
   });

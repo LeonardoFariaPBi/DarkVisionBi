@@ -107,23 +107,70 @@ export function pickAxes(result: QueryResult, valueStart?: number): { catIdx: nu
  * ~20px margin so the legend never touches the plot. */
 const GRID_TOP = 44;
 
+/** Legend geometry (px): row height, per-item width estimate (icon 25 + gap 5
+ * + text at 12px font ≈ 7px/char), margin kept from the plot, and the row cap —
+ * beyond it the reservation would invert the plot on small canvases. */
+const LEGEND_LINE_PX = 24;
+const LEGEND_ITEM_FIXED_PX = 30;
+const LEGEND_CHAR_PX = 7;
+const LEGEND_MARGIN_PX = 12;
+const MAX_LEGEND_LINES = 6;
+
+/** How many rows the legend wraps into at `widthPx` (greedy item packing).
+ * Unknown width (<=0) or no names = 1 row. Chart.tsx measures the container so
+ * a crowded legend reserves exactly its rows instead of covering the plot. */
+export function legendLineCount(names: string[], widthPx: number): number {
+  if (names.length === 0 || widthPx <= 0) return 1;
+  const avail = Math.max(60, widthPx - 10);
+  let lines = 1;
+  let used = 0;
+  for (const name of names) {
+    const w = LEGEND_ITEM_FIXED_PX + name.length * LEGEND_CHAR_PX;
+    if (used > 0 && used + w > avail) {
+      lines += 1;
+      used = w;
+    } else {
+      used += w;
+    }
+  }
+  return Math.min(lines, MAX_LEGEND_LINES);
+}
+
+/** Legend entry names from the built option: series names for cartesian
+ * charts; for pie the legend items are the data entry names. */
+function legendNames(option: Record<string, unknown>): string[] {
+  if (!Array.isArray(option.series)) return [];
+  const names = (option.series as { name?: unknown }[]).map((s) => String(s.name ?? '')).filter((n) => n.length > 0);
+  if (names.length > 0) return names;
+  const first = option.series[0] as { type?: unknown; data?: unknown } | undefined;
+  if (first && first.type === 'pie' && Array.isArray(first.data)) {
+    return (first.data as unknown[]).map((d) => {
+      const name = d !== null && typeof d === 'object' ? (d as { name?: unknown }).name : d;
+      return String(name ?? '');
+    }).filter((n) => n.length > 0);
+  }
+  return [];
+}
+
 /** Applies user display adjustments so a crowded chart stays readable:
  * label rotation, legend placement (with grid margins so it never covers the
  * plot), a scrollable legend for many series, and zoom for many points.
- * Pure — never mutates the built option. */
+ * Pure — never mutates the built option. `chartWidth` (px, 0 = unknown) sizes
+ * the legend rows the grid must reserve. Margins apply with or without opts:
+ * the default top legend wraps too when there are many series. */
 function applyDisplay(
   option: Record<string, unknown>,
   type: ChartType,
   opts: ChartDisplayOptions | undefined,
+  chartWidth?: number,
 ): Record<string, unknown> {
-  if (!opts) return option;
   const out: Record<string, unknown> = { ...option };
   const hasGrid = out.grid !== undefined;
   const grid = hasGrid ? { ...(out.grid as Record<string, unknown>) } : {};
   let gridTouched = false;
 
   // Rotate category-axis labels (xAxis, or yAxis for horizontal bars).
-  const rotate = opts.axisRotate;
+  const rotate = opts?.axisRotate;
   if (typeof rotate === 'number' && Number.isFinite(rotate)) {
     const key = type === 'hbar' ? 'yAxis' : 'xAxis';
     const axis = out[key] as Record<string, unknown> | undefined;
@@ -134,35 +181,48 @@ function applyDisplay(
 
   // Legend placement. 'none' hides it; side placements become vertical and
   // the grid gains margin so legend items never stack on the plot.
-  const pos = opts.legendPos ?? 'top';
-  const legend = { ...((out.legend as Record<string, unknown> | undefined) ?? {}) };
-  if (pos === 'none') {
-    out.legend = { ...legend, show: false };
-  } else {
-    const place: Record<string, unknown> =
-      pos === 'top' ? { top: 4 }
-        : pos === 'bottom' ? { bottom: 4 }
-          : pos === 'left' ? { left: 4, orient: 'vertical' }
-            : { right: 4, orient: 'vertical' };
-    out.legend = { ...legend, ...place, type: opts.legendScroll ? 'scroll' : 'plain' };
-    if (hasGrid) {
-      if (pos === 'top') { grid.top = Math.max(Number(grid.top ?? GRID_TOP), GRID_TOP); gridTouched = true; }
-      if (pos === 'bottom') { grid.bottom = Math.max(Number(grid.bottom ?? 60), 80); gridTouched = true; }
-      if (pos === 'left') { grid.left = Math.max(Number(grid.left ?? 50), 150); gridTouched = true; }
-      if (pos === 'right') { grid.right = Math.max(Number(grid.right ?? 20), 150); gridTouched = true; }
+  const pos = opts?.legendPos ?? 'top';
+  if (opts) {
+    const legend = { ...((out.legend as Record<string, unknown> | undefined) ?? {}) };
+    if (pos === 'none') {
+      out.legend = { ...legend, show: false };
+    } else {
+      const place: Record<string, unknown> =
+        pos === 'top' ? { top: 4 }
+          : pos === 'bottom' ? { bottom: 4 }
+            : pos === 'left' ? { left: 4, orient: 'vertical' }
+              : { right: 4, orient: 'vertical' };
+      out.legend = { ...legend, ...place, type: opts.legendScroll ? 'scroll' : 'plain' };
     }
+  }
+
+  // Grid margin for the legend, sized to its real wrapped row count: anchor 4px
+  // + rows × 24px + 12px margin. The legend never covers the plot — a fixed
+  // reserve only fits 1-3 rows; wrapped rows used to sit on top of the plot.
+  const lines = legendLineCount(legendNames(out), chartWidth ?? 0);
+  const legendBlockPx = 4 + lines * LEGEND_LINE_PX;
+  if (hasGrid && pos !== 'none') {
+    if (pos === 'top') { grid.top = Math.max(Number(grid.top ?? GRID_TOP), GRID_TOP, legendBlockPx + LEGEND_MARGIN_PX); gridTouched = true; }
+    if (pos === 'bottom') { grid.bottom = Math.max(Number(grid.bottom ?? 60), legendBlockPx + LEGEND_MARGIN_PX); gridTouched = true; }
+    if (pos === 'left') { grid.left = Math.max(Number(grid.left ?? 50), 150); gridTouched = true; }
+    if (pos === 'right') { grid.right = Math.max(Number(grid.right ?? 20), 150); gridTouched = true; }
   }
 
   // A pizza nao tem grid, entao a rosca guarda a propria margem da legenda:
   // o centro se afasta do lado da legenda (top: desce; bottom: sobe; laterais
   // e sem legenda: miolo). Cria um novo array — nunca muta o option base.
   if (type === 'pie') {
+    // Sem grid para reservar: uma legenda quebrada cresce em direcao a rosca
+    // e a cobre. Com 3+ linhas troca para a legenda de rolagem (uma linha).
+    if ((pos === 'top' || pos === 'bottom') && lines >= 3) {
+      out.legend = { ...(out.legend as Record<string, unknown>), type: 'scroll' };
+    }
     const cy = pos === 'top' ? '56%' : pos === 'bottom' ? '44%' : '50%';
     out.series = (out.series as Record<string, unknown>[]).map((s) => ({ ...s, center: ['50%', cy] }));
   }
 
   // Zoom slider + wheel/pinch zoom. Categories live on yAxis for hbar.
-  if (opts.dataZoom && type !== 'pie') {
+  if (opts?.dataZoom && type !== 'pie') {
     if (type === 'hbar') {
       grid.right = Math.max(Number(grid.right ?? 20), 60);
       out.dataZoom = [
@@ -175,6 +235,12 @@ function applyDisplay(
         { type: 'slider', bottom: 10, height: 20 },
         { type: 'inside' },
       ];
+      // The slider occupies the bottom 10-30px; a legend anchored at bottom:4
+      // would sit inside it. Lift it above the slider and reserve its rows.
+      if (pos === 'bottom') {
+        out.legend = { ...(out.legend as Record<string, unknown>), bottom: 36 };
+        grid.bottom = Math.max(Number(grid.bottom), 36 + lines * LEGEND_LINE_PX + LEGEND_MARGIN_PX);
+      }
     }
     gridTouched = true;
   }
@@ -189,6 +255,8 @@ export function buildOption(
   legendCol?: number,
   valueStart?: number,
   opts?: ChartDisplayOptions,
+  /** Container width in px (0/absent = unknown): sizes the legend row reserve. */
+  chartWidth?: number,
 ): Record<string, unknown> | null {
   if (!result || result.rowCount === 0) return null;
   const { catIdx, valIdx } = pickAxes(result, valueStart);
@@ -240,7 +308,7 @@ export function buildOption(
         },
         data: categories.map((c, i) => ({ name: c, value: values[i] })),
       }],
-    }, type, opts);
+    }, type, opts, chartWidth);
   }
 
   const base: Record<string, unknown> = {
@@ -289,7 +357,7 @@ export function buildOption(
         return v === undefined ? null : v;
       }),
     })));
-    return applyDisplay(base, type, opts);
+    return applyDisplay(base, type, opts, chartWidth);
   }
 
   switch (type) {
@@ -408,5 +476,5 @@ export function buildOption(
     }
   }
 
-  return applyDisplay(base, type, opts);
+  return applyDisplay(base, type, opts, chartWidth);
 }

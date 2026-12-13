@@ -101,8 +101,12 @@ export async function evaluateIndicator(
         }
         return operand;
       });
+      // Each branch gets its own copy of the chain: siblings resolved in
+      // parallel must not see each other's additions (a diamond — same
+      // operand twice — is not a cycle), while real cycles still trip the
+      // ancestor check because every copy carries the full chain.
       const settled = await Promise.allSettled(
-        operands.map((operand) => evaluateIndicator(operand, model, allIndicators, path)),
+        operands.map((operand) => evaluateIndicator(operand, model, allIndicators, new Set(path))),
       );
       const values: (number | null)[] = [];
       const warnings: string[] = [];

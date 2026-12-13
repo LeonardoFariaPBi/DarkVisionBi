@@ -91,7 +91,9 @@ export default function CalendarView() {
     }
   };
 
-  // Preview result shape for DataTable.
+  // Preview result shape for DataTable. rowCount must describe the previewed
+  // slice, not the full generation: DataTable paginates from it, so a larger
+  // count would offer "Próxima" pages that are empty by construction.
   const preview: QueryResult | null = rows
     ? {
         columns: CAL_COLUMNS.map((c) => ({ name: c.name, type: c.type })),
@@ -100,7 +102,7 @@ export default function CalendarView() {
           r.trimestre, r.semestre, r.ano, r.anoMes, r.anoTrimestre,
           r.anoFiscal ?? null, r.mesFiscal ?? null,
         ]),
-        rowCount: rows.length,
+        rowCount: Math.min(rows.length, 100),
       }
     : null;
 

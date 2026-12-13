@@ -55,7 +55,8 @@ export function inferColumnType(values: unknown[]): ColumnType {
     }
     if (typeof v === 'number') {
       if (!Number.isInteger(v)) allInt = false;
-      if (!Number.isSafeInteger(v)) bigIntSeen = true;
+      // DuckDB INTEGER is 32-bit; anything wider must become BIGINT.
+      if (v < -2147483648 || v > 2147483647) bigIntSeen = true;
       allBool = false;
       allDate = false;
       allDateTime = false;
@@ -80,7 +81,7 @@ export function inferColumnType(values: unknown[]): ColumnType {
     }
     if (INT_RE.test(s)) {
       const n = Number(s);
-      if (!Number.isSafeInteger(n)) bigIntSeen = true;
+      if (n < -2147483648 || n > 2147483647) bigIntSeen = true;
       allBool = false;
       allDate = false;
       allDateTime = false;
@@ -136,12 +137,24 @@ export function coerceValue(v: unknown, type: ColumnType): string | number | boo
   if (v === null || v === undefined || v === '') return null;
   switch (type) {
     case 'INTEGER':
-    case 'BIGINT':
     case 'DOUBLE': {
       if (typeof v === 'number') return v;
       if (v instanceof Date) return v.getTime();
       const n = Number(String(v).trim());
       return Number.isFinite(n) ? n : null;
+    }
+    case 'BIGINT': {
+      // Exact end-to-end: JS numbers past 2^53 are already rounded and CSV
+      // strings must survive untouched, so BIGINT travels as a decimal string
+      // and the engine parses int64 from it (see arrow.ts).
+      if (typeof v === 'number') {
+        if (!Number.isFinite(v)) return null;
+        return BigInt(Math.trunc(v)).toString();
+      }
+      if (v instanceof Date) return String(v.getTime());
+      const s = String(v).trim();
+      if (s === '') return null;
+      return INT_RE.test(s) ? s : null;
     }
     case 'BOOLEAN': {
       if (typeof v === 'boolean') return v;

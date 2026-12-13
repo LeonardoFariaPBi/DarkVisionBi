@@ -8,7 +8,14 @@ export type ArrowNS = typeof import('apache-arrow');
 let arrowModule: Promise<ArrowNS> | null = null;
 
 export function loadArrow(): Promise<ArrowNS> {
-  if (!arrowModule) arrowModule = import('apache-arrow');
+  if (!arrowModule) {
+    arrowModule = import('apache-arrow').catch((e) => {
+      // Never cache a failed load: the next call retries the import instead
+      // of re-throwing the same rejected promise for the rest of the session.
+      arrowModule = null;
+      throw e;
+    });
+  }
   return arrowModule;
 }
 
@@ -72,8 +79,10 @@ export function rowsToArrow(
         return ns.vectorFromArray(vals as readonly (number | null)[], new ns.Int32());
       }
       case 'BIGINT':
+        // Exact strings bypass the float round trip: BigInt("9007199254740993")
+        // keeps every digit, while Number() would round past 2^53.
         return ns.vectorFromArray(
-          vals.map((v) => (v === null ? null : BigInt(Math.trunc(Number(v))))),
+          vals.map((v) => (v === null ? null : BigInt(typeof v === 'number' ? Math.trunc(v) : String(v).trim()))),
           new ns.Int64(),
         );
       case 'DOUBLE':

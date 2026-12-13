@@ -47,6 +47,31 @@ function fmtTimestamp(d: Date): string {
   return `${fmtDate(d)} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
 }
 
+/** Decimal128 scale from the arrow field type ("Decimal[10e+2]" -> 2). */
+function decimalScale(type: unknown): number {
+  const scale = (type as { scale?: number }).scale;
+  return typeof scale === 'number' && scale > 0 ? scale : 0;
+}
+
+/**
+ * Decimal128 (Uint32Array: four little-endian words, two's complement) ->
+ * decimal string. String(v) alone drops the scale ("12345" for 123.45), so
+ * rebuild the signed value from the words and place the decimal point.
+ */
+function fmtDecimal(v: unknown, scale: number): string {
+  if (!(v instanceof Uint32Array) || v.length < 4) return String(v);
+  let unsigned = 0n;
+  for (let i = 3; i >= 0; i--) unsigned = (unsigned << 32n) | BigInt(v[i] >>> 0);
+  unsigned &= (1n << 128n) - 1n;
+  const neg = (unsigned >> 127n) !== 0n;
+  const mag = neg ? (1n << 128n) - unsigned : unsigned;
+  if (scale <= 0) return `${neg ? '-' : ''}${mag}`;
+  const digits = mag.toString().padStart(scale + 1, '0');
+  const intPart = digits.slice(0, digits.length - scale);
+  const fracPart = digits.slice(digits.length - scale);
+  return `${neg ? '-' : ''}${intPart}.${fracPart}`;
+}
+
 /**
  * Maps an arrow DataType to our ColumnType.
  *
@@ -79,15 +104,27 @@ export class EngineClient {
   private conn: AsyncDuckDBConnection | null = null;
   status: EngineStatus = 'idle';
   private lastError: string | null = null;
+  private initPromise: Promise<void> | null = null;
 
   async init(onProgress?: (pct: number) => void): Promise<void> {
     if (this.status === 'ready') return;
+    // Concurrent callers share one instantiation: two init() calls in flight
+    // would each spawn a worker and load the wasm bundle twice.
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = this.doInit(onProgress).finally(() => {
+      this.initPromise = null;
+    });
+    return this.initPromise;
+  }
+
+  private async doInit(onProgress?: (pct: number) => void): Promise<void> {
     const t0 = performance.now();
     this.status = 'loading';
     this.lastError = null;
+    let worker: Worker | null = null;
     try {
       const bundle = await selectBundle(BUNDLES);
-      const worker = new Worker(bundle.mainWorker as string);
+      worker = new Worker(bundle.mainWorker as string);
       const db = new AsyncDuckDB(new ConsoleLogger(), worker);
       await db.instantiate(bundle.mainModule, bundle.pthreadWorker ?? null, (p) => {
         if (onProgress && p.bytesTotal > 0) {
@@ -99,6 +136,15 @@ export class EngineClient {
       this.conn = conn;
       this.status = 'ready';
     } catch (e) {
+      // A failed instantiate/connect leaves the worker thread alive; terminate
+      // it so a retry does not stack orphan workers.
+      if (worker) {
+        try {
+          worker.terminate();
+        } catch {
+          // best effort
+        }
+      }
       this.status = 'error';
       this.lastError = e instanceof Error ? e.message : String(e);
       throw e;
@@ -194,12 +240,15 @@ export class EngineClient {
           row.push(fmtDate(new Date(Number(v))));
         } else if (/^Timestamp/.test(typeName)) {
           row.push(fmtTimestamp(new Date(Number(v))));
+        } else if (/^Decimal/.test(typeName)) {
+          row.push(fmtDecimal(v, decimalScale(col.type)));
         } else if (typeof v === 'boolean') {
           row.push(v);
         } else if (typeof v === 'number') {
           row.push(v);
         } else if (typeof v === 'bigint') {
-          row.push(Number(v));
+          // Exact int64: Number() rounds past 2^53 (9007199254740993 -> ...992).
+          row.push(String(v));
         } else {
           row.push(String(v));
         }

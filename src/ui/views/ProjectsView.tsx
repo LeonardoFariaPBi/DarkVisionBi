@@ -10,6 +10,7 @@ import {
   saveProject,
 } from '../../storage/project';
 import { invalidateCache } from '../../services/analysis';
+import { engine } from '../../engine/client';
 
 export default function ProjectsView() {
   const project = useStore((s) => s.project);
@@ -97,6 +98,21 @@ export default function ProjectsView() {
     if (!confirm('Excluir este projeto e todos os seus dados? Esta acao nao pode ser desfeita.')) return;
     setBusy(id);
     try {
+      const p = projects.find((x) => x.id === id);
+      // The DuckDB catalog is shared across projects (table id == table name),
+      // so tables of a deleted project would linger. Drop them — but never a
+      // table the open project still serves under the same id.
+      if (engineStatus === 'ready' && p) {
+        const openIds = new Set(
+          project?.id === id ? [] : (project?.model.tables.map((t) => t.id) ?? []),
+        );
+        for (const t of p.model.tables) {
+          if (openIds.has(t.id)) continue;
+          await engine.dropTable(t.id).catch((e) => {
+            console.warn(`Falha ao remover "${t.name}" do motor:`, e);
+          });
+        }
+      }
       await deleteProject(id);
       if (project?.id === id) setProject(null);
       await refresh();

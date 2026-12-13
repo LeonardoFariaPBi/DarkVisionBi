@@ -126,6 +126,45 @@ describe('evaluateIndicator cycle detection', () => {
   });
 });
 
+describe('evaluateIndicator diamond dependencies', () => {
+  // A diamond (same operand twice) is not a cycle: each parallel branch must
+  // get its own copy of the dependency chain, or the second sibling sees the
+  // first's addition and throws a false "Ciclo detectado".
+  it('does not mistake the same operand twice for a cycle', async () => {
+    const base: IndicatorRecord = { id: 'b', name: 'B', table: 'Fato_Vendas', column: 'Valor_Venda', agg: 'SUM' };
+    const derived: IndicatorRecord = {
+      id: 'd', name: 'D', table: '', column: '', agg: 'SUM',
+      formula: { operandIds: ['b', 'b'], operators: ['+'] },
+    };
+    mockQuery.mockResolvedValue({
+      columns: [{ name: 'v', type: 'DOUBLE' }],
+      rows: [[10]],
+      rowCount: 1,
+    });
+    const res = await evaluateIndicator(derived, buildFixtureModel(), [base, derived]);
+    expect(res.value).toBe(20);
+  });
+
+  it('resolves a diamond through derived operands', async () => {
+    const base: IndicatorRecord = { id: 'b', name: 'B', table: 'Fato_Vendas', column: 'Valor_Venda', agg: 'SUM' };
+    const mid: IndicatorRecord = {
+      id: 'm', name: 'M', table: '', column: '', agg: 'SUM',
+      formula: { operandIds: ['b', 'b'], operators: ['*'] },
+    };
+    const top: IndicatorRecord = {
+      id: 't', name: 'T', table: '', column: '', agg: 'SUM',
+      formula: { operandIds: ['m', 'm'], operators: ['+'] },
+    };
+    mockQuery.mockResolvedValue({
+      columns: [{ name: 'v', type: 'DOUBLE' }],
+      rows: [[10]],
+      rowCount: 1,
+    });
+    const res = await evaluateIndicator(top, buildFixtureModel(), [base, mid, top]);
+    expect(res.value).toBe(200); // m = 10*10 = 100; t = 100+100 = 200
+  });
+});
+
 describe('evaluateIndicator base aggregation warnings', () => {
   it('surfaces a warning when the aggregate is non-finite instead of a silent null', async () => {
     const base: IndicatorRecord = {

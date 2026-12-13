@@ -552,7 +552,7 @@ export default function IndicatorsView() {
                       {formula ? (
                         <div>
                           {formula.operandIds.map((oid, i) => (
-                            <span key={oid}>
+                            <span key={`${oid}-${i}`}>
                               {i > 0 ? ` ${formula.operators[i - 1] ?? '?'} ` : ''}
                               {indName(oid)}
                             </span>

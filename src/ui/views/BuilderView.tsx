@@ -14,12 +14,14 @@ import {
   isNumericType,
 } from '../../core/types';
 import { runAnalysis, AnalysisRun } from '../../services/analysis';
+import { validateSpecShape } from '../../services/ai';
 import { QueryError } from '../../core/query/sqlBuilder';
 import { ChartType, CHART_TYPE_LABELS, ChartDisplayOptions } from '../../charts/options';
 import Chart from '../../charts/Chart';
 import DataTable from '../components/DataTable';
 import { WidgetRecord } from '../../storage/db';
 import { dashDefaultSize, migrateDashboardLayout } from '../widgetSize';
+import { specFragments, updateWidgetInDashboard } from '../builderWidgets';
 
 const AGGS: AggFn[] = ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNT_DISTINCT', 'MEDIAN', 'STDDEV', 'VARIANCE'];
 const OPS: FilterOp[] = ['=', '!=', '>', '>=', '<', '<=', 'IN', 'NOT_IN', 'LIKE', 'BETWEEN', 'IS_NULL', 'IS_NOT_NULL'];
@@ -46,10 +48,20 @@ interface DragPayload {
   type?: string;
 }
 
+/** Presentation context frozen at run time: pivot labels and chart column
+ * positions must describe the result on screen, not later zone edits. */
+interface RunCtx {
+  rowLabels: string[];
+  colLabels: string[];
+  measureNames: string[];
+  isMatrix: boolean;
+  legendCol: number | undefined;
+  valueStart: number;
+}
+
 export default function BuilderView() {
   const project = useStore((s) => s.project);
   const setProject = useStore((s) => s.setProject);
-  const view = useStore((s) => s.view);
   const persistProject = useStore((s) => s.persistProject);
   const setLastResult = useStore((s) => s.setLastResult);
   const setLastAnalysisSql = useStore((s) => s.setLastAnalysisSql);
@@ -62,6 +74,7 @@ export default function BuilderView() {
   const [filters, setFilters] = useState<FilterSpec[]>([]);
   const [limitInput, setLimitInput] = useState('');
   const [run, setRun] = useState<AnalysisRun | null>(null);
+  const [runCtx, setRunCtx] = useState<RunCtx | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'data' | 'chart' | 'sql'>('data');
@@ -81,6 +94,14 @@ export default function BuilderView() {
   // Widget save form.
   const [widgetTitle, setWidgetTitle] = useState('');
   const [widgetChart, setWidgetChart] = useState<ChartType>('bar');
+  // Saved-chart editing: when set, the save button updates this widget in
+  // place (same id, same dashboard position) instead of creating a new one.
+  const [editing, setEditing] = useState<{ widgetId: string; dashboardId: string } | null>(null);
+  // Dashboard that receives a new (non-editing) widget; '' = first dashboard.
+  const [saveTargetId, setSaveTargetId] = useState('');
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  // Saved chart chosen from the "Meus graficos salvos" dropdown to open.
+  const [pickChartId, setPickChartId] = useState('');
 
   // Chart display adjustments (shared by the preview chart and the saved widget).
   const [axisRotate, setAxisRotate] = useState(''); // '' = auto
@@ -104,6 +125,17 @@ export default function BuilderView() {
   if (!project) return null;
   const model = project.model;
   const table = model.tables.find((t) => t.id === activeTable) ?? model.tables[0];
+  // Saved chart widgets across all dashboards — the builder's gallery of
+  // charts the user already created, reopenable for readjust + save.
+  const savedCharts = project.dashboards.flatMap((d) =>
+    d.widgets.filter((w) => w.kind === 'chart').map((w) => ({ widget: w, dash: d })));
+  const editingEntry = editing
+    ? savedCharts.find((c) => c.widget.id === editing.widgetId) ?? null
+    : null;
+  // Same charts grouped per dashboard, for the dropdown's optgroups.
+  const chartGroups = project.dashboards
+    .map((d) => ({ dash: d, charts: d.widgets.filter((w) => w.kind === 'chart') }))
+    .filter((g) => g.charts.length > 0);
 
   const commitRename = () => {
     if (!renaming) return;
@@ -237,14 +269,37 @@ export default function BuilderView() {
     limit: limitInput.trim() ? Math.max(1, Math.floor(Number(limitInput))) : undefined,
   });
 
-  const execute = async () => {
+  // Keep the sort selection consistent when its zone shrinks: removing the
+  // sorted field clears the sort, removing a field before it shifts the index.
+  const adjustSort = (slot: 'rows' | 'values', removed: number) => {
+    if (sortSlot !== slot) return;
+    if (removed === sortIndex) setSortSlot('none');
+    else if (removed < sortIndex) setSortIndex(sortIndex - 1);
+  };
+
+  // Run the analysis. `specArg` overrides the current zones — used when
+  // reopening a saved widget, whose spec must run before the state settles.
+  // runCtx derives from the executed spec, never from state, so labels always
+  // describe the data on screen (correct on both the run and load paths).
+  const execute = async (specArg?: AnalysisSpec) => {
     // Guard against double clicks: two overlapping runs could land out of order.
     if (running) return;
+    const spec = specArg ?? buildSpec();
     setRunning(true);
     setError(null);
     try {
-      const result = await runAnalysis(buildSpec(), model, project.measures);
+      const result = await runAnalysis(spec, model, project.measures);
       setRun(result);
+      // Freeze labels and chart column positions with the result so the
+      // matrix/chart always describe the data actually on screen.
+      setRunCtx({
+        rowLabels: spec.rows.map((g) => (g.alias && g.alias.length ? g.alias : groupLabel(g))),
+        colLabels: spec.columns.map((g) => (g.alias && g.alias.length ? g.alias : groupLabel(g))),
+        measureNames: spec.values.map((v) => (v.alias && v.alias.length ? v.alias : measureLabel(v, project.measures))),
+        isMatrix: spec.columns.length > 0,
+        legendCol: spec.legend && spec.columns.length === 0 ? spec.rows.length : undefined,
+        valueStart: spec.columns.length > 0 ? spec.rows.length + spec.columns.length : spec.rows.length + (spec.legend ? 1 : 0),
+      });
       setLastAnalysisSql(result.sql);
       const flat = result.results.flat ?? Object.values(result.results)[0];
       setLastResult(flat ?? null);
@@ -252,15 +307,37 @@ export default function BuilderView() {
     } catch (e) {
       setError(e instanceof QueryError ? e.message : e instanceof Error ? e.message : String(e));
       setRun(null);
+      setRunCtx(null);
     } finally {
       setRunning(false);
     }
   };
 
+  // Save: editing an opened widget updates it in place (same id, same
+  // dashboard position); otherwise creates a new widget in the selected
+  // dashboard (previously always dashboards[0], which surprised users whose
+  // active dashboard was another one).
   const saveWidget = async () => {
-    if (!run) return;
+    if (!run && !editing) return;
     const title = widgetTitle.trim() || 'Widget sem titulo';
-    const dashboard = project.dashboards[0] ?? {
+    if (editing) {
+      // The widget may have been deleted from its dashboard meanwhile; then
+      // editing mode ends and the chart is saved as a new widget instead.
+      if (editingEntry) {
+        const dashboards = updateWidgetInDashboard(project.dashboards, editing.dashboardId, editing.widgetId, {
+          title,
+          spec: buildSpec(),
+          chartType: widgetChart,
+          chartOpts,
+        });
+        setProject({ ...project, dashboards });
+        await persistProject();
+        setSavedMsg('Alteracoes salvas no widget existente.');
+        return;
+      }
+      setEditing(null);
+    }
+    const dashboard = project.dashboards.find((d) => d.id === saveTargetId) ?? project.dashboards[0] ?? {
       id: uuid(),
       name: 'Meu Dashboard',
       widgets: [],
@@ -292,6 +369,93 @@ export default function BuilderView() {
     setProject({ ...project, dashboards });
     await persistProject();
     setWidgetTitle('');
+    setSavedMsg(`"${title}" salvo no dashboard "${dashboard.name}". Abra a guia Dashboards para ve-lo.`);
+  };
+
+  // Open a saved chart widget in the builder: zones, chart type and display
+  // adjustments are restored, then the analysis re-runs so the preview shows
+  // the current data. Subsequent saves update this widget in place.
+  const loadWidget = async (widget: WidgetRecord, dashboardId: string) => {
+    // Corrupted specs fail here with a clear message, not deep in the run.
+    try {
+      validateSpecShape(widget.spec);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Spec do widget invalido; nao foi possivel abrir.');
+      return;
+    }
+    const f = specFragments(widget.spec);
+    setRows(f.rows);
+    setCols(f.cols);
+    setValues(f.values);
+    setLegend(f.legend ?? null);
+    setFilters(f.filters);
+    setLimitInput(f.limit);
+    if (f.sort) {
+      setSortSlot(f.sort.slot);
+      setSortIndex(f.sort.index);
+      setSortDir(f.sort.dir);
+    } else {
+      setSortSlot('none');
+      setSortIndex(0);
+      setSortDir('desc');
+    }
+    const type = ((widget.chartType as ChartType) ?? 'bar');
+    setWidgetChart(type);
+    setChartType(type);
+    const o = widget.chartOpts;
+    setAxisRotate(o?.axisRotate !== undefined ? String(o.axisRotate) : '');
+    setLegendPos(o?.legendPos ?? 'top');
+    setLegendScroll(!!o?.legendScroll);
+    setDataZoom(!!o?.dataZoom);
+    setWidgetTitle(widget.title);
+    setEditing({ widgetId: widget.id, dashboardId });
+    setRenaming(null);
+    setSavedMsg(null);
+    setError(null);
+    // Normalized spec for the run: zones are complete arrays even for legacy
+    // widgets, so runCtx labels never read undefined.
+    await execute({
+      rows: f.rows,
+      columns: f.cols,
+      values: f.values,
+      filters: f.filters,
+      legend: f.legend ?? undefined,
+      sort: f.sort ?? undefined,
+      limit: f.limit.trim() ? Math.max(1, Math.floor(Number(f.limit))) : undefined,
+    });
+    setTab('chart');
+  };
+
+  // Leave editing mode and start a blank chart.
+  const startNewChart = () => {
+    setEditing(null);
+    setRows([]);
+    setCols([]);
+    setValues([]);
+    setLegend(null);
+    setFilters([]);
+    setLimitInput('');
+    setSortSlot('none');
+    setSortIndex(0);
+    setSortDir('desc');
+    setWidgetTitle('');
+    setSavedMsg(null);
+    setError(null);
+    setRun(null);
+    setRunCtx(null);
+  };
+
+  /** Open the dropdown pick: load the saved chart into the builder for
+   * readjust + in-place save. */
+  const openPicked = async () => {
+    const entry = savedCharts.find((c) => c.widget.id === pickChartId);
+    if (!entry) {
+      setError('Grafico nao encontrado. Selecione outro.');
+      setPickChartId('');
+      return;
+    }
+    await loadWidget(entry.widget, entry.dash.id);
+    setPickChartId('');
   };
 
   const isMatrix = cols.length > 0;
@@ -324,7 +488,7 @@ export default function BuilderView() {
 
   return (
     <div>
-      <h1>{isMatrix || view === 'pivot' ? 'Tabela dinâmica / Construtor' : 'Construtor de analises'}</h1>
+      <h1>{isMatrix ? 'Tabela dinâmica / Construtor' : 'Construtor de analises'}</h1>
       <p className="subtitle">
         Arraste campos para as zonas. Linhas = dimensoes; Colunas = cruzamento matriz (pivot);
         Medidas = agregacoes. Relacionamentos ativos habilitam cruzamento entre tabelas.
@@ -341,6 +505,44 @@ export default function BuilderView() {
               return <div key={`${w}#${n}`}>{w}</div>;
             });
           })()}
+        </div>
+      )}
+
+      {savedCharts.length > 0 && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <h2>Meus graficos salvos</h2>
+          <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+            Escolha um grafico para abrir no construtor, reajustar e salvar — as
+            alteracoes atualizam o widget existente, sem duplicar.
+          </p>
+          <div className="row">
+            <select
+              aria-label="Grafico salvo"
+              value={pickChartId}
+              onChange={(e) => setPickChartId(e.target.value)}
+            >
+              <option value="">Escolha um grafico salvo…</option>
+              {chartGroups.map(({ dash, charts }) => (
+                <optgroup key={dash.id} label={dash.name}>
+                  {charts.map((w) => (
+                    <option key={w.id} value={w.id}>{w.title}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <button className="btn secondary" onClick={openPicked} disabled={!pickChartId}>
+              Abrir grafico
+            </button>
+          </div>
+          {editing && editingEntry && (
+            <div className="row" style={{ marginTop: 10, gap: 10 }}>
+              <span className="muted" style={{ fontSize: 13 }}>
+                Editando "{editingEntry.widget.title}" — salvar atualiza o widget existente no
+                dashboard "{editingEntry.dash.name}".
+              </span>
+              <button className="btn small secondary" onClick={startNewChart}>Criar novo grafico</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -425,7 +627,7 @@ export default function BuilderView() {
           <div className="panel">
             <h2>Zonas de analise</h2>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <Zone title="Linhas (dimensoes)" items={zoneItems('rows', rows, setRows)} onDrop={(e) => onDropTo(e, 'rows')} onRemove={(i) => setRows((r) => r.filter((_, idx) => idx !== i))} editor={renaming?.slot === 'rows' ? renaming : null} onEditorText={(text) => setRenaming((r) => (r ? { ...r, text } : r))} onCommitRename={commitRename} onCancelRename={() => setRenaming(null)} />
+              <Zone title="Linhas (dimensoes)" items={zoneItems('rows', rows, setRows)} onDrop={(e) => onDropTo(e, 'rows')} onRemove={(i) => { setRows((r) => r.filter((_, idx) => idx !== i)); adjustSort('rows', i); }} editor={renaming?.slot === 'rows' ? renaming : null} onEditorText={(text) => setRenaming((r) => (r ? { ...r, text } : r))} onCommitRename={commitRename} onCancelRename={() => setRenaming(null)} />
               <Zone title="Colunas (pivot)" items={zoneItems('cols', cols, setCols)} onDrop={(e) => onDropTo(e, 'cols')} onRemove={(i) => setCols((c) => c.filter((_, idx) => idx !== i))} editor={renaming?.slot === 'cols' ? renaming : null} onEditorText={(text) => setRenaming((r) => (r ? { ...r, text } : r))} onCommitRename={commitRename} onCancelRename={() => setRenaming(null)} />
               <Zone title="Legenda (series)" items={zoneItems('legend', legend ? [legend] : [], (next) => setLegend(next[0] ?? null))} onDrop={(e) => onDropTo(e, 'legend')} onRemove={() => setLegend(null)} editor={renaming?.slot === 'legend' ? renaming : null} onEditorText={(text) => setRenaming((r) => (r ? { ...r, text } : r))} onCommitRename={commitRename} onCancelRename={() => setRenaming(null)} />
               <div>
@@ -473,7 +675,7 @@ export default function BuilderView() {
                           </>
                         )}
                         <button title="Renomear" onClick={() => setRenaming({ slot: 'values', index: i, text: m.alias ?? '' })}>✎</button>
-                        <button onClick={() => setValues((vs) => vs.filter((_, idx) => idx !== i))}>×</button>
+                        <button onClick={() => { setValues((vs) => vs.filter((_, idx) => idx !== i)); adjustSort('values', i); }}>×</button>
                       </span>
                     );
                   })}
@@ -548,12 +750,12 @@ export default function BuilderView() {
             <div className="row" style={{ marginTop: 14 }}>
               <button
                 className="btn"
-                onClick={execute}
+                onClick={() => execute()}
                 disabled={running || (values.length === 0 && rows.length === 0 && cols.length === 0)}
               >
                 {running ? 'Executando…' : 'Executar analise'}
               </button>
-              {run && (
+              {run || editing ? (
                 <>
                   <input
                     type="text"
@@ -568,10 +770,26 @@ export default function BuilderView() {
                       <option key={t} value={t}>{CHART_TYPE_LABELS[t]}</option>
                     ))}
                   </select>
-                  <button className="btn secondary" onClick={saveWidget}>Salvar no dashboard</button>
+                  {!editing && (
+                    <select
+                      aria-label="Dashboard de destino"
+                      value={saveTargetId || project.dashboards[0]?.id || ''}
+                      onChange={(e) => setSaveTargetId(e.target.value)}
+                    >
+                      {project.dashboards.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                  )}
+                  <button className="btn secondary" onClick={saveWidget}>
+                    {editing ? 'Salvar alteracoes' : 'Salvar no dashboard'}
+                  </button>
                 </>
-              )}
+              ) : null}
             </div>
+            {savedMsg && (
+              <p className="muted" role="status" style={{ fontSize: 13, marginBottom: 0 }}>{savedMsg}</p>
+            )}
           </div>
 
           {run && (
@@ -583,7 +801,7 @@ export default function BuilderView() {
                     className={`btn small ${tab === t ? '' : 'secondary'}`}
                     onClick={() => setTab(t)}
                   >
-                    {t === 'data' ? (isMatrix ? 'Matriz' : 'Tabela') : t === 'chart' ? 'Grafico' : 'SQL'}
+                    {t === 'data' ? (runCtx?.isMatrix ? 'Matriz' : 'Tabela') : t === 'chart' ? 'Grafico' : 'SQL'}
                   </button>
                 ))}
                 {tab === 'chart' && (
@@ -629,20 +847,20 @@ export default function BuilderView() {
                 )}
               </div>
 
-              {tab === 'data' && !isMatrix && (
+              {tab === 'data' && !runCtx?.isMatrix && (
                 <DataTable result={run.results.flat ?? null} />
               )}
 
-              {tab === 'data' && isMatrix && (
-                <PivotTable run={run} rowLabels={rows.map((g) => (g.alias && g.alias.length ? g.alias : groupLabel(g)))} colLabels={cols.map((g) => (g.alias && g.alias.length ? g.alias : groupLabel(g)))} measureNames={values.map((v) => (v.alias && v.alias.length ? v.alias : measureLabel(v, project.measures)))} />
+              {tab === 'data' && runCtx?.isMatrix && (
+                <PivotTable run={run} rowLabels={runCtx.rowLabels} colLabels={runCtx.colLabels} measureNames={runCtx.measureNames} />
               )}
 
-              {tab === 'chart' && (
+              {tab === 'chart' && runCtx && (
                 <Chart
                   result={run.results.flat ?? run.results.detail ?? null}
                   type={chartType}
-                  legendCol={legend && !isMatrix ? rows.length : undefined}
-                  valueStart={isMatrix ? rows.length + cols.length : rows.length + (legend ? 1 : 0)}
+                  legendCol={runCtx.legendCol}
+                  valueStart={runCtx.valueStart}
                   display={chartOpts}
                 />
               )}

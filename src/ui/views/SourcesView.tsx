@@ -144,16 +144,30 @@ export default function SourcesView() {
     try {
       const items: PreviewItem[] = [];
       const warns: string[] = [];
+      const failed: string[] = [];
+      // One unreadable file must not discard the rest of the batch: parse each
+      // file on its own and report the failures as a partial-batch notice.
       for (const file of Array.from(files)) {
-        const tables = await parseFile(file);
-        for (const t of tables) {
-          items.push({ file: file.name, table: t, name: t.name, selected: true });
-          for (const w of t.warnings) warns.push(`${t.name}: ${w}`);
+        try {
+          const tables = await parseFile(file);
+          for (const t of tables) {
+            items.push({ file: file.name, table: t, name: t.name, selected: true });
+            for (const w of t.warnings) warns.push(`${t.name}: ${w}`);
+          }
+        } catch (e) {
+          failed.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       setPreviews(items);
       if (items.length === 0) {
-        setMessage({ kind: 'err', text: 'Nenhuma tabela com dados encontrada nos arquivos.' });
+        setMessage({
+          kind: 'err',
+          text: failed.length
+            ? `Nenhum arquivo foi processado. ${failed.join(' | ')}`
+            : 'Nenhuma tabela com dados encontrada nos arquivos.',
+        });
+      } else if (failed.length > 0) {
+        setMessage({ kind: 'warn', text: `Alguns arquivos falharam: ${failed.join(' | ')}` });
       } else if (warns.length > 0) {
         setMessage({
           kind: 'warn',
