@@ -207,7 +207,17 @@ export default function DashboardsView() {
       return;
     }
     const i = dashboard.widgets.length;
-    const { w: cols, h } = dashDefaultSize('indicator');
+<<<<<<<<< Temporary merge branch 1
+    dashboard.widgets.push({
+      id: uuid(),
+      kind: 'indicator',
+      title: ind.name,
+      spec: { indicatorId: ind.id },
+      x: (i % 2) * 6,
+      y: Math.floor(i / 2) * 4,
+      w: 6,
+      h: 3,
+=========
     setProject({
       ...project,
       dashboards: dashboards.map((d) => (d.id === dashboard.id
